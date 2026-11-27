@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Coffee, Globe, Moon, Settings, ShieldAlert, Sun } from 'lucide-react';
+import { Coffee, Globe, Moon, QrCode, Settings, ShieldAlert, Sun } from 'lucide-react';
 import { getAdultModeLabel } from '@/shared/components/layout/headerUtils';
 import { LanguageToggle } from '@/shared/components/layout/LanguageToggle';
 import { SUPPORT_STRIPE_COFFEE_URL } from '@/shared/config/support';
 import { useSupportConfig } from '@/shared/hooks/useSupportConfig';
 
-export function GuestSettingsDropdown({ showAdult, toggleAdult, theme, toggleTheme, t, pick }) {
+export function GuestSettingsDropdown({ showAdult, toggleAdult, theme, toggleTheme, t, pick, onOpenDonate }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, right: 0 });
   const btnRef = useRef(null);
@@ -102,6 +102,19 @@ export function GuestSettingsDropdown({ showAdult, toggleAdult, theme, toggleThe
             <span className="guest-settings-label"><Coffee size={13} />{pick(supportConfig.menuLabelTh, supportConfig.menuLabelEn)}</span>
             <span className="guest-settings-link-hint">{pick(supportConfig.guestHintTh, supportConfig.guestHintEn)}</span>
           </a>
+          {onOpenDonate && (
+            <button
+              type="button"
+              className="guest-settings-link guest-settings-donate"
+              onClick={() => {
+                setOpen(false);
+                onOpenDonate();
+              }}
+            >
+              <span className="guest-settings-label"><QrCode size={13} />{pick('โดเนท PromptPay', 'Donate PromptPay')}</span>
+              <span className="guest-settings-link-hint">QR</span>
+            </button>
+          )}
         </div>,
         document.body
       )}

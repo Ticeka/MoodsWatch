@@ -63,6 +63,7 @@ function HeaderSearchField({
   isDiscoverActive = false,
   userId = null,
   showAdult = false,
+  focusRestoreRef = null,
 }) {
   const { t } = useLanguage();
   const location = useLocation();
@@ -283,6 +284,15 @@ function HeaderSearchField({
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [closeAutocomplete]);
+
+  useEffect(() => {
+    const input = formRef.current?.querySelector('input[type="search"]');
+    if (!input || focusRestoreRef?.current !== surface) return;
+    focusRestoreRef.current = null;
+    if (document.activeElement === document.body) {
+      input.focus({ preventScroll: true });
+    }
+  }, [focusRestoreRef, surface]);
 
   if (surface === 'drawer') {
     return (

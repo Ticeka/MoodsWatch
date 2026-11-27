@@ -174,67 +174,53 @@ export function CommandPalette({ isOpen, onClose, userId = null, savedSearches =
     onClose();
   }, [query, userId, navigate, onClose]);
 
-  // Focus trap: keep focus inside dialog
-  useEffect(() => {
-    if (!isOpen) return;
+  const handleKeyDown = (event) => {
+    if (event.nativeEvent.isComposing) return;
 
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-        return;
-      }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+      return;
+    }
 
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setHighlightedIndex((idx) => (idx + 1) % Math.max(1, totalItems));
-        return;
-      }
+    if (event.target !== inputRef.current) return;
 
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setHighlightedIndex((idx) => (idx - 1 + Math.max(1, totalItems)) % Math.max(1, totalItems));
-        return;
-      }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      const count = Math.max(1, totalItems);
+      setHighlightedIndex((index) => index < 0
+        ? (direction === 1 ? 0 : count - 1)
+        : (index + direction + count) % count);
+      return;
+    }
 
-      if (e.key === 'Enter') {
-        e.preventDefault();
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
 
-        // Saved searches range
-        if (showSavedSearches && highlightedIndex >= 0 && highlightedIndex < savedSearches.length) {
-          const saved = savedSearches[highlightedIndex];
-          navigate(buildSavedSearchHref(saved));
-          onClose();
-          return;
-        }
+    if (showSavedSearches && highlightedIndex >= 0 && highlightedIndex < savedSearches.length) {
+      navigate(buildSavedSearchHref(savedSearches[highlightedIndex]));
+      onClose();
+      return;
+    }
 
-        // Autocomplete flat items range
-        const flatIdx = highlightedIndex - savedOffset;
-        if (flatIdx >= 0 && flatIdx < flatItems.length) {
-          const item = flatItems[flatIdx];
-          handleSelectItem(item);
-          navigate(item.href, item.navigateState ? { state: item.navigateState } : undefined);
-          return;
-        }
+    const autocompleteItem = flatItems[highlightedIndex - savedOffset];
+    if (autocompleteItem) {
+      handleSelectItem(autocompleteItem);
+      navigate(autocompleteItem.href, autocompleteItem.navigateState ? { state: autocompleteItem.navigateState } : undefined);
+      return;
+    }
 
-        // Page items range
-        const pageIdx = highlightedIndex - pageOffset;
-        if (pageIdx >= 0 && pageIdx < pageItems.length) {
-          navigate(pageItems[pageIdx].href);
-          onClose();
-          return;
-        }
+    const pageItem = pageItems[highlightedIndex - pageOffset];
+    if (pageItem) {
+      navigate(pageItem.href);
+      onClose();
+      return;
+    }
 
-        // Submit as text search
-        if (query.trim().length >= 2) {
-          handleSubmitSearch();
-        }
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, highlightedIndex, totalItems, showSavedSearches, savedSearches, flatItems, pageItems, savedOffset, pageOffset, query, onClose, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (query.trim().length >= 2) handleSubmitSearch();
+  };
 
   // Close on backdrop click
   const handleOverlayClick = useCallback((e) => {
@@ -260,7 +246,7 @@ export function CommandPalette({ isOpen, onClose, userId = null, savedSearches =
       <div
         ref={dialogRef}
         className="cmd-palette-dialog"
-        onKeyDown={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
       >
         {/* Input row */}
         <div className="cmd-palette-input-row">

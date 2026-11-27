@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart2, BookMarked, ChevronDown, Coffee, Globe, Home, ListOrdered, LogOut, Menu, Moon, Search, Settings, ShieldAlert, Sparkles, Sun, User, Users, Users2, X } from 'lucide-react';
+import { BarChart2, BookMarked, ChevronDown, Coffee, Command, Globe, Home, ListOrdered, LogOut, Menu, Moon, QrCode, Search, Settings, ShieldAlert, Sparkles, Sun, User, Users, Users2, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useTheme } from '@/shared/contexts/ThemeContext';
@@ -24,7 +24,7 @@ const HeaderSearchExperience = lazy(() => import('@/shared/components/layout/Hea
 
 export { Footer } from '@/shared/components/layout/Footer';
 
-export function Header() {
+export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
   const { theme, toggleTheme } = useTheme();
   const { showAdult, toggleAdult } = useAgeGate();
   const { t, pick } = useLanguage();
@@ -51,6 +51,8 @@ export function Header() {
   const portalRef = useRef(null);
   const drawerCloseRef = useRef(null);
   const menuBtnRef = useRef(null);
+  const wasMobileMenuOpenRef = useRef(false);
+  const pendingSearchSurfaceRef = useRef(null);
 
   const isActive = (path) => location.pathname === path;
   const isDiscoverActive = location.pathname === '/discover';
@@ -60,9 +62,20 @@ export function Header() {
   const canAccessAdmin = userRole === 'admin' || userRole === 'editor';
   const closeMobileMenu = () => setMobileMenuOpen(false);
 
-  const enableSearchEnhancements = useCallback(() => {
+  const enableSearchEnhancements = useCallback((surface = null) => {
+    if (typeof document !== 'undefined' && surface) {
+      const activeId = document.activeElement?.id;
+      if (
+        (surface === 'header' && activeId === 'header-global-search')
+        || (surface === 'drawer' && activeId === 'drawer-global-search')
+      ) {
+        pendingSearchSurfaceRef.current = surface;
+      }
+    }
     setSearchEnhancementsEnabled(true);
   }, []);
+  const enableHeaderSearch = useCallback(() => enableSearchEnhancements('header'), [enableSearchEnhancements]);
+  const enableDrawerSearch = useCallback(() => enableSearchEnhancements('drawer'), [enableSearchEnhancements]);
 
   const performFallbackSearch = useCallback((nextQuery = globalSearch.trim()) => {
     const normalizedQuery = String(nextQuery || '').trim();
@@ -105,12 +118,11 @@ export function Header() {
 
   useEffect(() => {
     let frameId = null;
-    const readScrollY = () => Math.max(window.scrollY || 0, window.__swipePagerScrollY || 0);
-    let lastScrolled = readScrollY() > 20;
+    let lastScrolled = false;
 
     const updateScrolled = () => {
       frameId = null;
-      const nextScrolled = readScrollY() > 20;
+      const nextScrolled = window.scrollY > 20;
       if (nextScrolled !== lastScrolled) {
         lastScrolled = nextScrolled;
         setScrolled(nextScrolled);
@@ -135,7 +147,6 @@ export function Header() {
 
     updateScrolled();
     window.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('swipepagerscroll', handleScroll);
     document.addEventListener('mousedown', handleClickOutside);
 
     return () => {
@@ -143,7 +154,6 @@ export function Header() {
         window.cancelAnimationFrame(frameId);
       }
       window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('swipepagerscroll', handleScroll);
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
@@ -160,10 +170,44 @@ export function Header() {
 
   useEffect(() => {
     if (mobileMenuOpen) {
+      wasMobileMenuOpenRef.current = true;
       drawerCloseRef.current?.focus();
-    } else {
+    } else if (wasMobileMenuOpenRef.current) {
+      wasMobileMenuOpenRef.current = false;
+      if (pendingSearchSurfaceRef.current === 'drawer') pendingSearchSurfaceRef.current = null;
       menuBtnRef.current?.focus();
     }
+  }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen && !dropdownOpen) {
+      return undefined;
+    }
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
+  }, [mobileMenuOpen, dropdownOpen]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen || typeof document === 'undefined') {
+      return undefined;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const desktopViewport = window.matchMedia('(min-width: 768px)');
+    const closeOnDesktop = (event) => {
+      if (event.matches) setMobileMenuOpen(false);
+    };
+    desktopViewport.addEventListener('change', closeOnDesktop);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      desktopViewport.removeEventListener('change', closeOnDesktop);
+    };
   }, [mobileMenuOpen]);
 
   useEffect(() => {
@@ -205,7 +249,7 @@ export function Header() {
                 query={globalSearch}
                 setQuery={setGlobalSearch}
                 isDiscoverActive={isDiscoverActive}
-                onActivate={enableSearchEnhancements}
+                onActivate={enableHeaderSearch}
                 onSubmit={submitFallbackSearch}
                 onClear={clearFallbackSearch}
                 t={t}
@@ -222,6 +266,7 @@ export function Header() {
                 onCloseMobileMenu={closeMobileMenu}
                 userId={user?.id || null}
                 showAdult={showAdult}
+                focusRestoreRef={pendingSearchSurfaceRef}
               />
             </Suspense>
           ) : (
@@ -230,7 +275,7 @@ export function Header() {
               query={globalSearch}
               setQuery={setGlobalSearch}
               isDiscoverActive={isDiscoverActive}
-              onActivate={enableSearchEnhancements}
+              onActivate={enableHeaderSearch}
               onSubmit={submitFallbackSearch}
               onClear={clearFallbackSearch}
               t={t}
@@ -241,7 +286,7 @@ export function Header() {
             <Link to="/" className={`nav-link ${isActive('/') ? 'active' : ''}`} onClick={closeMobileMenu}>
               <Home size={16} /><span className="nav-link-label">{t('layout.home')}</span>
             </Link>
-            <Link to="/discover" className={`nav-link nav-link-discover ${isActive('/discover') ? 'active' : ''}`} onClick={closeMobileMenu}>
+            <Link to="/discover" className={`nav-link ${isActive('/discover') ? 'active' : ''}`} onClick={closeMobileMenu}>
               <Search size={16} /><span className="nav-link-label">{t('layout.discover')}</span>
             </Link>
             <Link to="/battle" className={`nav-link ${isActive('/battle') ? 'active' : ''}`} onClick={closeMobileMenu}>
@@ -259,9 +304,41 @@ export function Header() {
           </nav>
 
           <div className="header-actions">
+            {onOpenCommandPalette && (
+              <>
+                <button
+                  type="button"
+                  className="header-cmdk-btn"
+                  onClick={onOpenCommandPalette}
+                  aria-label={t('discover.searchInputLabel')}
+                  title={`${t('discover.searchInputLabel')} (Ctrl+K)`}
+                >
+                  <Command size={13} aria-hidden="true" />
+                  <span className="header-cmdk-hint">K</span>
+                </button>
+                <button
+                  type="button"
+                  className="header-mobile-search-btn"
+                  onClick={onOpenCommandPalette}
+                  aria-label={t('discover.searchInputLabel')}
+                  title={t('discover.searchInputLabel')}
+                >
+                  <Search size={18} aria-hidden="true" />
+                </button>
+              </>
+            )}
+
             {!user && (
               <div className="guest-actions-desktop">
-                <GuestSettingsDropdown showAdult={showAdult} toggleAdult={toggleAdult} theme={theme} toggleTheme={toggleTheme} t={t} pick={pick} />
+                <GuestSettingsDropdown
+                  showAdult={showAdult}
+                  toggleAdult={toggleAdult}
+                  theme={theme}
+                  toggleTheme={toggleTheme}
+                  t={t}
+                  pick={pick}
+                  onOpenDonate={onOpenDonate}
+                />
               </div>
             )}
 
@@ -315,7 +392,13 @@ export function Header() {
       </header>
 
       <div className={`mobile-overlay ${mobileMenuOpen ? 'open' : ''}`} onClick={() => setMobileMenuOpen(false)} aria-hidden="true"></div>
-      <nav id="mobile-drawer-nav" className={`mobile-drawer ${mobileMenuOpen ? 'open' : ''}`} aria-label={t('layout.mobileNav')}>
+      <nav
+        id="mobile-drawer-nav"
+        className={`mobile-drawer ${mobileMenuOpen ? 'open' : ''}`}
+        aria-label={t('layout.mobileNav')}
+        aria-hidden={!mobileMenuOpen}
+        inert={!mobileMenuOpen}
+      >
         <div className="drawer-header">
           <span className="drawer-title">
             <span className="logo-icon logo-icon-sm"><Sparkles size={15} /></span>
@@ -331,7 +414,7 @@ export function Header() {
               surface="drawer"
               query={globalSearch}
               setQuery={setGlobalSearch}
-              onActivate={enableSearchEnhancements}
+              onActivate={enableDrawerSearch}
               onSubmit={submitFallbackSearch}
               onClear={clearFallbackSearch}
               t={t}
@@ -347,6 +430,7 @@ export function Header() {
               onCloseMobileMenu={closeMobileMenu}
               userId={user?.id || null}
               showAdult={showAdult}
+              focusRestoreRef={pendingSearchSurfaceRef}
             />
           </Suspense>
         ) : (
@@ -354,7 +438,7 @@ export function Header() {
             surface="drawer"
             query={globalSearch}
             setQuery={setGlobalSearch}
-            onActivate={enableSearchEnhancements}
+            onActivate={enableDrawerSearch}
             onSubmit={submitFallbackSearch}
             onClear={clearFallbackSearch}
             t={t}
@@ -447,6 +531,18 @@ export function Header() {
           >
             <Coffee size={18} /> {pick(supportConfig.menuLabelTh, supportConfig.menuLabelEn)}
           </a>
+          {onOpenDonate && (
+            <button
+              type="button"
+              className="drawer-link drawer-donate-btn"
+              onClick={() => {
+                closeMobileMenu();
+                onOpenDonate();
+              }}
+            >
+              <QrCode size={18} /> {pick('โดเนทผ่าน PromptPay', 'Donate via PromptPay')}
+            </button>
+          )}
         </div>
       </nav>
 
@@ -555,6 +651,21 @@ export function Header() {
             <Coffee size={16} />
             <span>{pick(supportConfig.profileLabelTh, supportConfig.profileLabelEn)}</span>
           </a>
+
+          {onOpenDonate && (
+            <button
+              className="dropdown-item dropdown-item-donate"
+              onClick={() => {
+                setDropdownOpen(false);
+                onOpenDonate();
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <QrCode size={16} />
+              <span>{pick('โดเนทผ่าน PromptPay', 'Donate via PromptPay')}</span>
+            </button>
+          )}
 
           {canAccessAdmin && (
             <Link to="/admin" className="dropdown-item admin-item" onClick={() => setDropdownOpen(false)} role="menuitem">

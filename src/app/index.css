@@ -454,11 +454,11 @@ h6,
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.5s ease-out forwards;
+  animation: fadeIn 0.2s ease-out forwards;
 }
 
 .animate-fade-in-up {
-  animation: fadeInUp 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeInUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-float {
@@ -471,27 +471,27 @@ h6,
 
 .stagger-children>* {
   opacity: 0;
-  animation: fadeInUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeInUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .stagger-children>*:nth-child(1) {
-  animation-delay: 0.1s;
+  animation-delay: 0.02s;
 }
 
 .stagger-children>*:nth-child(2) {
-  animation-delay: 0.2s;
+  animation-delay: 0.04s;
 }
 
 .stagger-children>*:nth-child(3) {
-  animation-delay: 0.3s;
+  animation-delay: 0.06s;
 }
 
 .stagger-children>*:nth-child(4) {
-  animation-delay: 0.4s;
+  animation-delay: 0.08s;
 }
 
 .stagger-children>*:nth-child(5) {
-  animation-delay: 0.5s;
+  animation-delay: 0.1s;
 }
 
 @keyframes spin {
@@ -515,9 +515,10 @@ h6,
   }
 
   .glass,
+  .glass-heavy,
   .glass-premium {
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 

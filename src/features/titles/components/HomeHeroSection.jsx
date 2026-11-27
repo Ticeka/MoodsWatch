@@ -3,10 +3,10 @@ import { Dices, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/shared/components/ui/Button';
 import { getLocalizedMoodName } from '@/shared/data/moods';
+import { splitAccentHeadline } from '@/shared/lib/splitAccentHeadline';
 
 export function HomeHeroSection({
   heroBlock,
-  heroLead,
   heroTitle,
   heroAccent,
   heroSubtitle,
@@ -19,6 +19,8 @@ export function HomeHeroSection({
   onRandomPick,
   t,
 }) {
+  const headline = splitAccentHeadline(heroTitle, heroAccent);
+
   return (
     <section className="hero-section">
       <div className="hero-bg-effects">
@@ -33,8 +35,9 @@ export function HomeHeroSection({
           {heroBlock?.config?.badgeLabel || t('home.heroBadge')}
         </div>
         <h1 className="hero-title animate-fade-in-up">
-          {heroLead}
-          {heroTitle.includes(heroAccent) && <span className="text-gradient">{heroAccent}</span>}
+          {headline.before}
+          {headline.match && <span className="text-gradient">{headline.match}</span>}
+          {headline.after}
         </h1>
         <p className="hero-subtitle animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
           {heroSubtitle}
@@ -67,7 +70,7 @@ export function HomeHeroSection({
               onClick={() => {
                 const el = document.getElementById('finder-section');
                 if (!el) return;
-                window.scrollTo({ top: el.offsetTop, behavior: 'smooth' });
+                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }}
             >
               {heroCtaLabel}

@@ -59,32 +59,55 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 1rem;
+  padding: 0.75rem;
   background: linear-gradient(
     to bottom,
-    rgba(15, 23, 42, 0.4) 0%,
-    transparent 30%,
-    rgba(15, 23, 42, 0.8) 100%
+    rgba(15, 23, 42, 0.42) 0%,
+    transparent 35%,
+    rgba(15, 23, 42, 0.78) 100%
   );
   opacity: 0;
-  transition: opacity 0.3s ease;
+  transition: opacity 0.2s ease;
   z-index: 2;
+  pointer-events: none;
 }
 
 
-.title-card:hover .card-overlay {
+.title-card:hover .card-overlay,
+.title-card:focus-within .card-overlay {
   opacity: 1;
 }
 
 .card-top-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.35rem;
 }
 
 .card-overlay-bottom {
   display: flex;
   justify-content: flex-end;
+  pointer-events: none;
+}
+
+@media (hover: none), (max-width: 767px) {
+  .card-overlay {
+    opacity: 1;
+    padding: 0.45rem;
+    background: linear-gradient(
+      to bottom,
+      rgba(15, 23, 42, 0.34) 0%,
+      transparent 34%,
+      transparent 66%,
+      rgba(15, 23, 42, 0.7) 100%
+    );
+  }
+
+  .card-top-actions {
+    gap: 0.25rem;
+  }
+
 }
 
 .card-persistent-pills {
@@ -113,7 +136,15 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: auto;
   transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+@media (hover: none), (max-width: 767px) {
+  .card-top-actions button {
+    width: 32px;
+    height: 32px;
+  }
 }
 
 /* Intent colors on hover */
@@ -453,6 +484,17 @@
   }
 
   .card-mood-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .card-mood-tags .mood-tag {
+    font-size: 0.65rem;
+    padding: 0.14rem 0.45rem;
+  }
+
+  .card-mood-tags .mood-tag:nth-child(n+3) {
     display: none;
   }
 

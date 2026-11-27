@@ -4,13 +4,6 @@ body.home-scroll-snap {
   scroll-padding-top: clamp(0.5rem, 2vh, 1rem);
 }
 
-@media (min-width: 769px) {
-  html.home-scroll-snap,
-  body.home-scroll-snap {
-    scroll-snap-type: y mandatory;
-  }
-}
-
 .home-page {
   overflow-x: hidden;
 }
@@ -22,14 +15,12 @@ body.home-scroll-snap {
 /* Hero Section Refinement */
 .hero-section {
   position: relative;
-  min-height: 80vh;
+  min-height: 72vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 4rem 0;
+  padding: 3.25rem 0;
   text-align: center;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
 }
 
 .hero-bg-effects {
@@ -37,20 +28,15 @@ body.home-scroll-snap {
   inset: 0;
   z-index: -1;
   overflow: hidden;
+  pointer-events: none;
 }
 
 .hero-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(60px);
-  opacity: 0.12;
+  filter: blur(48px);
+  opacity: 0.11;
   pointer-events: none;
-  animation: orb-float 20s ease-in-out infinite alternate;
-}
-
-@keyframes orb-float {
-  from { transform: translate(0, 0); }
-  to { transform: translate(-20px, 20px); }
 }
 
 .hero-orb-1 {
@@ -147,15 +133,11 @@ body.home-scroll-snap {
 /* Finder Section */
 .finder-section {
   padding-bottom: 6rem;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
   scroll-margin-top: var(--header-height, 80px);
 }
 
 .home-page .glass-panel {
   background: var(--bg-elevated);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
   padding: 3rem;
@@ -822,8 +804,12 @@ body.home-scroll-snap {
 
 @media (max-width: 768px) {
   .hero-section {
-    padding: 1.25rem 0 1.75rem;
-    min-height: 70vh;
+    padding: 1.5rem 0 2rem;
+    min-height: auto;
+  }
+
+  .hero-orb {
+    display: none;
   }
 
   .hero-badge {

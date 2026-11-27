@@ -47,7 +47,6 @@ export function Home() {
   const heroTitle = discovery.heroBlock?.title || t('home.heroTitle');
   const heroSubtitle = discovery.heroBlock?.subtitle || t('home.heroSubtitle');
   const heroAccent = discovery.heroBlock?.config?.accentText || t('home.heroAccent');
-  const heroLead = heroTitle.includes(heroAccent) ? heroTitle.replace(heroAccent, '') : heroTitle;
   const heroCtaLabel = discovery.heroBlock?.config?.ctaLabel || t('home.startFinding');
   const heroCtaHref = discovery.heroBlock?.config?.ctaHref || null;
   const showContinueSection = (discovery.hasContinueBlock || !discovery.hasEditorialBlocks)
@@ -70,7 +69,6 @@ export function Home() {
       />
       <HomeHeroSection
         heroBlock={discovery.heroBlock}
-        heroLead={heroLead}
         heroTitle={heroTitle}
         heroAccent={heroAccent}
         heroSubtitle={heroSubtitle}

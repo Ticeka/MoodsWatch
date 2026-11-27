@@ -15,77 +15,50 @@
 }
 
 .watchlist-hero-bg {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: 0;
   pointer-events: none;
   overflow: hidden;
-  background: radial-gradient(circle at 15% 0%, color-mix(in srgb, var(--primary) 2%, transparent) 0%, transparent 45%),
-              radial-gradient(circle at 85% 100%, color-mix(in srgb, var(--accent) 3%, transparent) 0%, transparent 45%);
+  background: radial-gradient(circle at 15% 0%, color-mix(in srgb, var(--primary) 4%, transparent) 0%, transparent 45%),
+              radial-gradient(circle at 85% 100%, color-mix(in srgb, var(--accent) 4%, transparent) 0%, transparent 45%);
 }
 
 .watchlist-hero-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(80px);
-  opacity: 0.12;
+  filter: blur(48px);
+  opacity: 0.1;
 }
 
 .watchlist-hero-orb-1 {
   top: -15%;
   left: -5%;
-  width: min(450px, 70vw);
-  height: min(450px, 70vw);
+  width: min(420px, 70vw);
+  height: min(420px, 70vw);
   background: var(--primary-400);
-  animation: orb-float 20s ease-in-out infinite alternate;
 }
 
 .watchlist-hero-orb-2 {
   bottom: -15%;
   right: 5%;
-  width: min(350px, 50vw);
-  height: min(350px, 50vw);
+  width: min(320px, 50vw);
+  height: min(320px, 50vw);
   background: var(--accent);
-  animation: orb-float 26s ease-in-out infinite alternate-reverse;
 }
 
-/* ── Seasonal Gimmick: Emerald Fireflies ─────────── */
 .watchlist-particles {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
+  display: none;
 }
 
 .watchlist-particle {
-  position: absolute;
-  width: 4px;
-  height: 4px;
-  background: var(--primary-400);
-  border-radius: 50%;
-  filter: blur(1px);
-  box-shadow: 0 0 12px 3px var(--primary-500);
-  opacity: 0;
-  animation: float-particle ease-in-out infinite;
+  display: none;
 }
 
-.watchlist-particle-1 { left: 15%; top: 80%; animation-duration: 7s; animation-delay: 0s; }
-.watchlist-particle-2 { left: 35%; top: 90%; animation-duration: 9s; animation-delay: 1.5s; width: 6px; height: 6px; }
-.watchlist-particle-3 { left: 65%; top: 75%; animation-duration: 11s; animation-delay: 3s; width: 3px; height: 3px; }
-.watchlist-particle-4 { left: 85%; top: 85%; animation-duration: 8s; animation-delay: 0.5s; }
-.watchlist-particle-5 { left: 45%; top: 95%; animation-duration: 12s; animation-delay: 2s; }
-.watchlist-particle-6 { left: 75%; top: 100%; animation-duration: 10s; animation-delay: 4s; width: 5px; height: 5px; }
-
-@keyframes float-particle {
-  0% { transform: translateY(0) translateX(0) scale(0.8); opacity: 0; }
-  20% { opacity: 0.6; }
-  50% { transform: translateY(-70px) translateX(25px) scale(1.2); opacity: 0.8; }
-  80% { opacity: 0.6; }
-  100% { transform: translateY(-140px) translateX(-15px) scale(0.8); opacity: 0; }
-}
-
-@keyframes orb-float {
-  from { transform: translate(0, 0) scale(1); }
-  to   { transform: translate(-15px, 20px) scale(1.05); }
+@media (max-width: 768px) {
+  .watchlist-hero-orb {
+    display: none;
+  }
 }
 
 .watchlist-hero-section .container {

@@ -1,10 +1,9 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { DonateModal } from '@/features/donate';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { Header, Footer } from '@/shared/components/layout/Header';
 import { CoffeeSupportModal } from '@/shared/components/layout/CoffeeSupportModal';
-import { MobileSwipePager } from '@/shared/components/layout/MobileSwipePager';
+import { useMobileSwipeNavigation } from '@/shared/components/layout/useMobileSwipeNavigation';
 import {
   SUPPORT_MODAL_OPEN_EVENT,
   SUPPORT_STRIPE_COFFEE_URL,
@@ -18,30 +17,9 @@ import './Layout.css';
 const CommandPaletteLauncher = lazy(() => import('@/shared/components/ui/CommandPaletteLauncher').then((module) => ({
   default: module.CommandPaletteLauncher,
 })));
-
-const SWIPE_ROUTE_PREFIXES = ['/', '/discover', '/battle', '/watchlist', '/profile'];
-
-function isSwipeRoutePath(pathname) {
-  if (pathname === '/') return true;
-  return SWIPE_ROUTE_PREFIXES.some((prefix) => prefix !== '/' && (pathname === prefix || pathname.startsWith(`${prefix}/`)));
-}
-
-function useIsMobileViewport() {
-  const getMatches = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches;
-  const [matches, setMatches] = useState(getMatches);
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const mq = window.matchMedia('(max-width: 767px)');
-    const handler = (event) => setMatches(event.matches);
-    if (mq.addEventListener) mq.addEventListener('change', handler);
-    else mq.addListener(handler);
-    return () => {
-      if (mq.removeEventListener) mq.removeEventListener('change', handler);
-      else mq.removeListener(handler);
-    };
-  }, []);
-  return matches;
-}
+const DonateModal = lazy(() => import('@/features/donate/components/DonateModal').then((module) => ({
+  default: module.DonateModal,
+})));
 
 export function Layout() {
   const { pick } = useLanguage();
@@ -50,13 +28,19 @@ export function Layout() {
   const [donateOpen, setDonateOpen] = useState(false);
   const [dismissToday, setDismissToday] = useState(false);
   const location = useLocation();
+  const mainRef = useRef(null);
   const supportConfig = useSupportConfig();
   const donateConfig = useDonateConfig();
-  const isMobile = useIsMobileViewport();
-  const useSwipePager = isMobile && isSwipeRoutePath(location.pathname || '/');
+  useMobileSwipeNavigation(mainRef);
 
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const closePalette = useCallback(() => setPaletteOpen(false), []);
+  const openDonate = useCallback(() => {
+    if (donateConfig.enabled) {
+      setDonateOpen(true);
+    }
+  }, [donateConfig.enabled]);
+  const closeDonate = useCallback(() => setDonateOpen(false), []);
 
   // Bind Cmd/Ctrl+K globally
   useEffect(() => {
@@ -74,9 +58,8 @@ export function Layout() {
   }, []);
 
   useEffect(() => {
-    if (useSwipePager) return;
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [location.pathname, useSwipePager]);
+  }, [location.pathname]);
 
   const shouldSuppressSupportPrompt = useMemo(() => {
     const pathname = location.pathname || '';
@@ -136,11 +119,14 @@ export function Layout() {
 
   return (
     <div className="app-wrapper">
-      <Header onOpenCommandPalette={openPalette} />
-      <main className={`main-content${useSwipePager ? ' main-content--swipe' : ''}`}>
-        {useSwipePager ? <MobileSwipePager /> : <Outlet />}
+      <Header
+        onOpenCommandPalette={openPalette}
+        onOpenDonate={donateConfig.enabled ? openDonate : undefined}
+      />
+      <main ref={mainRef} className="main-content">
+        <Outlet />
       </main>
-      <Footer />
+      <Footer onOpenDonate={donateConfig.enabled ? openDonate : undefined} />
       {paletteOpen ? (
         <Suspense fallback={null}>
           <CommandPaletteLauncher isOpen={paletteOpen} onClose={closePalette} />
@@ -157,8 +143,10 @@ export function Layout() {
         dismissToday={dismissToday}
         onDismissTodayChange={setDismissToday}
       />
-      {donateConfig.enabled ? (
-        <DonateModal open={donateOpen} onClose={() => setDonateOpen(false)} config={donateConfig} />
+      {donateConfig.enabled && donateOpen ? (
+        <Suspense fallback={null}>
+          <DonateModal open onClose={closeDonate} config={donateConfig} />
+        </Suspense>
       ) : null}
     </div>
   );
