@@ -369,22 +369,45 @@ describe('query fetch timing benchmark', () => {
       })),
       error: null,
     }));
-    setTableHandler(mockState, 'tierlist_lists', () => ({
-      data: Array.from({ length: 8 }, (_, i) => ({
-        id: `lst-${i}`,
-        owner_user_id: 'u',
-        template_id: 'tpl',
-        title: `List ${i}`,
-        description: '',
-        is_public: false,
-        play_count: 0,
-        owner_name: 'u',
-        owner_username: 'u',
-        has_adult_content: false,
-        custom_items: [],
-        created_at: '2026-01-01',
-        updated_at: '2026-01-01',
-      })),
+    setTableHandler(mockState, 'tierlist_lists', ({ select }) => ({
+      data: Array.from({ length: 8 }, (_, i) => {
+        const row = {
+          id: `lst-${i}`,
+          owner_user_id: 'u',
+          template_id: 'tpl',
+          title: `List ${i}`,
+          description: '',
+          is_public: false,
+          play_count: 0,
+          owner_name: 'u',
+          owner_username: 'u',
+          has_adult_content: false,
+          custom_items: [],
+          created_at: '2026-01-01',
+          updated_at: '2026-01-01',
+        };
+
+        if (String(select || '').includes('tierlist_list_rows')) {
+          row.tierlist_list_rows = Array.from({ length: 5 }, (_, j) => ({
+            id: `row-${i}-${j}`,
+            list_id: `lst-${i}`,
+            position: j,
+            label: 'S',
+            color: '#fff',
+            title_ids: [1, 2, 3],
+          }));
+        }
+
+        if (String(select || '').includes('tierlist_list_pool_items')) {
+          row.tierlist_list_pool_items = Array.from({ length: 5 }, (_, j) => ({
+            list_id: `lst-${i}`,
+            title_id: i * 5 + j + 1,
+            position: j,
+          }));
+        }
+
+        return row;
+      }),
       error: null,
     }));
     setTableHandler(mockState, 'tierlist_list_rows', () => ({
@@ -565,7 +588,7 @@ describe('query fetch timing benchmark', () => {
       await battleRemoteApi.incrementRemotePublicBattleDeckPlayCount('deck-x');
     });
 
-    await bench('persistRemoteBattleSession (active)', async () => {
+    await bench('persistRemoteBattleSession (active new session)', async () => {
       await battleRemoteApi.persistRemoteBattleSession('u', {
         id: '00000000-0000-4000-8000-000000000abc',
         deckKey: 'k',
@@ -590,6 +613,8 @@ describe('query fetch timing benchmark', () => {
         createdAt: '2026-04-27T00:00:00.000Z',
         updatedAt: '2026-04-27T00:01:00.000Z',
         completedAt: null,
+      }, {
+        skipEmptyVotePrune: true,
       });
     });
 

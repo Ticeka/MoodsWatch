@@ -259,6 +259,23 @@ describe('battle remote — query performance', () => {
   });
 
   describe('persistRemoteBattleSession — rollup refresh discipline', () => {
+    it('new active session can skip empty vote pruning', async () => {
+      await battleRemoteApi.persistRemoteBattleSession('user-1', makeSession({ status: 'active' }), {
+        skipEmptyVotePrune: true,
+      });
+
+      expect(mockState.ops.filter((op) => op.table === 'battle_sessions' && op.action === 'upsert')).toHaveLength(1);
+      expect(mockState.ops.filter((op) => op.table === 'battle_votes')).toHaveLength(0);
+    });
+
+    it('active session keeps default empty vote pruning for existing-session safety', async () => {
+      await battleRemoteApi.persistRemoteBattleSession('user-1', makeSession({ status: 'active' }));
+
+      const voteDeletes = mockState.ops.filter((op) => op.table === 'battle_votes' && op.action === 'delete');
+      expect(voteDeletes).toHaveLength(1);
+      expect(voteDeletes[0].filters.some((f) => f.kind === 'gte' && f.col === 'sequence_index' && f.val === 0)).toBe(true);
+    });
+
     it('completed session: one rollup-refresh RPC', async () => {
       setRpcHandler(mockState, 'refresh_battle_deck_rollup', () => ({ data: null, error: null }));
 

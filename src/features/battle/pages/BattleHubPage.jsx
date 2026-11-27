@@ -404,7 +404,9 @@ export function BattleHub() {
     }));
     if (user?.id) {
       try {
-        session = saveBattleSession(await persistRemoteBattleSession(user.id, session));
+        session = saveBattleSession(await persistRemoteBattleSession(user.id, session, {
+          skipEmptyVotePrune: true,
+        }));
       } catch (saveError) {
         console.warn('Failed to persist battle session remotely', saveError);
         toast.error(t('battle.savedLocalCloudFailed'));

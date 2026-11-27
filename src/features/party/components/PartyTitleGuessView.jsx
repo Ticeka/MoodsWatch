@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { SearchAutocomplete } from '@/shared/components/ui/SearchAutocomplete';
-import { listTitles } from '@/features/discover/lib/recommend';
+import { listTitles, getAllTitles } from '@/features/discover/lib/recommend';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import {
   resumePartyAudioContext,
@@ -344,7 +344,7 @@ function roundIdToSeed(roundId) {
   return seed >>> 0;
 }
 
-function JigsawReveal({ src, step, roundId, allRevealed = false }) {
+const JigsawReveal = React.memo(function JigsawReveal({ src, step, roundId, allRevealed = false }) {
   const [failedSrc, setFailedSrc] = useState(null);
   const failed = failedSrc === src;
 
@@ -395,9 +395,9 @@ function JigsawReveal({ src, step, roundId, allRevealed = false }) {
       </svg>
     </div>
   );
-}
+});
 
-function TitleGuessClueCard({
+const TitleGuessClueCard = React.memo(function TitleGuessClueCard({
   clue,
   clueIndex,
   revealed = false,
@@ -458,7 +458,7 @@ function TitleGuessClueCard({
       </div>
     </article>
   );
-}
+});
 
 const REACTION_EMOJIS = ['🔥', '😱', '💀', '👀', '🎯', '🤯'];
 
@@ -497,6 +497,11 @@ export const PartyTitleGuessQuestionStage = React.memo(function PartyTitleGuessQ
   const prevRevealedClueCountRef = useRef(null);
   const prevAnswerCountRef = useRef(answerCount);
   const searchShellRef = useRef(null);
+
+  useEffect(() => {
+    // Warm catalog cache in background if it's not warm yet
+    getAllTitles().catch(() => {});
+  }, []);
   const revealedClueCount = clampTitleGuessStep(room?.current_match?.revealedClueCount || 1);
   const revealedCards = Array.isArray(round?.clues) ? round.clues.slice(0, 4) : [];
   const currentPoints = getTitleGuessPointsForStep(revealedClueCount);

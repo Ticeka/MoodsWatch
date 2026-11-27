@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Loader2, MessageSquare, UserRound, X } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { Button } from '@/shared/components/ui/Button';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
-import { getTitlesByIds } from '@/features/discover/lib/recommend';
 import {
   formatProfileCommentDate,
   formatProfileDate,
@@ -22,8 +22,9 @@ import {
 import { FollowButton } from '@/features/social/components/FollowButton';
 import { FollowListModal } from '@/features/social/components/FollowListModal';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
-import { filterTitlesForAgeGate } from '@/shared/lib/ageGate';
 import { getLocalizedMoodName, getMoodOptionsForAgeGate } from '@/shared/data/moods';
+import { useCatalogTitlesQuery } from '@/features/discover/hooks/useCatalogTitlesQuery';
+import { filterTitlesForAgeGate } from '@/shared/lib/ageGate';
 import '../styles/PublicProfile.css';
 import '../styles/Profile.css';
 
@@ -40,16 +41,10 @@ export function PublicProfile() {
   const { username: routeUsername = '' } = useParams();
   const { language, t } = useLanguage();
   const { showAdult } = useAgeGate();
+  const queryClient = useQueryClient();
   const locale = language === 'th' ? 'th-TH' : 'en-US';
   const normalizedUsername = String(routeUsername || '').trim().toLowerCase();
 
-  const [profile, setProfile] = useState(null);
-  const [sections, setSections] = useState([]);
-  const [watchStats, setWatchStats] = useState(DEFAULT_WATCH_STATS);
-  const [comments, setComments] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isCommentsLoading, setIsCommentsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
   const [commentError, setCommentError] = useState('');
   const [commentSuccess, setCommentSuccess] = useState('');
   const [commentDraft, setCommentDraft] = useState('');
@@ -58,127 +53,98 @@ export function PublicProfile() {
   const [expandedReplies, setExpandedReplies] = useState(new Set());
   const [replyError, setReplyError] = useState('');
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
-  const [notFound, setNotFound] = useState(false);
-  const [overlap, setOverlap] = useState(null);
-  const [overlapTitles, setOverlapTitles] = useState([]);
-  const [isOverlapLoading, setIsOverlapLoading] = useState(false);
   const replyInputRef = useRef(null);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadProfile() {
-      setIsLoading(true);
-      setErrorMessage('');
-      setComments([]);
-      setWatchStats(DEFAULT_WATCH_STATS);
-      setNotFound(false);
-
-      if (!normalizedUsername) {
-        setNotFound(true);
-        setIsLoading(false);
-        return;
+  const profileQuery = useQuery({
+    queryKey: ['public-profile', normalizedUsername],
+    enabled: Boolean(normalizedUsername),
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
+    placeholderData: (previousData) => previousData,
+    queryFn: async () => {
+      const data = await fetchPublicProfileByUsername(normalizedUsername);
+      if (!data) {
+        return null;
       }
 
-      try {
-        const data = await fetchPublicProfileByUsername(normalizedUsername);
+      const statsRow = await fetchPublicProfileWatchStats(data.id);
 
-        if (!data) {
-          if (!cancelled) setNotFound(true);
-          return;
-        }
+      return {
+        profile: data,
+        watchStats: {
+          total: Number(statsRow?.total || 0),
+          seen: Number(statsRow?.seen || 0),
+          watching: Number(statsRow?.watching || 0),
+          reading: Number(statsRow?.reading || 0),
+          completed: Number(statsRow?.completed || 0),
+        },
+      };
+    },
+  });
 
-        const topTitlesPayload = data.top_titles && typeof data.top_titles === 'object' ? data.top_titles : {};
-        const titleIds = [...new Set(
-          TOP_TITLE_TYPE_OPTIONS.flatMap((typeId) => (
-            Array.isArray(topTitlesPayload[typeId]) ? topTitlesPayload[typeId].map(Number).filter(Boolean) : []
-          ))
-        )];
-        const [titles, statsRow] = await Promise.all([
-          titleIds.length ? getTitlesByIds(titleIds) : Promise.resolve([]),
-          fetchPublicProfileWatchStats(data.id),
-        ]);
-        const titleMap = new Map(titles.map((title) => [Number(title.id), title]));
+  const profile = profileQuery.data?.profile || null;
+  const watchStats = profileQuery.data?.watchStats || DEFAULT_WATCH_STATS;
+  const topTitlesPayload = useMemo(
+    () => (profile?.top_titles && typeof profile.top_titles === 'object' ? profile.top_titles : {}),
+    [profile?.top_titles]
+  );
+  const topTitleIds = useMemo(() => [...new Set(
+    TOP_TITLE_TYPE_OPTIONS.flatMap((typeId) => (
+      Array.isArray(topTitlesPayload[typeId]) ? topTitlesPayload[typeId].map(Number).filter(Boolean) : []
+    ))
+  )], [topTitlesPayload]);
+  const { titles: topTitles, isFetching: isTopTitlesFetching } = useCatalogTitlesQuery(topTitleIds, {
+    enabled: topTitleIds.length > 0 && Boolean(profile?.id),
+    showAdult,
+    queryKeyPrefix: 'public-profile-top-titles',
+  });
+  const topTitleMap = useMemo(
+    () => new Map(topTitles.map((title) => [Number(title.id), title])),
+    [topTitles]
+  );
+  const sections = useMemo(() => TOP_TITLE_TYPE_OPTIONS.map((typeId) => ({
+    typeId,
+    label: PROFILE_TYPE_LABELS[typeId]?.[language] || typeId,
+    titles: filterTitlesForAgeGate((topTitlesPayload[typeId] || [])
+      .map((titleId) => topTitleMap.get(Number(titleId)))
+      .filter(Boolean), showAdult),
+  })), [language, showAdult, topTitleMap, topTitlesPayload]);
 
-        const nextSections = TOP_TITLE_TYPE_OPTIONS.map((typeId) => ({
-          typeId,
-          label: PROFILE_TYPE_LABELS[typeId]?.[language] || typeId,
-          titles: filterTitlesForAgeGate((topTitlesPayload[typeId] || [])
-            .map((titleId) => titleMap.get(Number(titleId)))
-            .filter(Boolean), showAdult),
-        }));
+  const commentsQuery = useQuery({
+    queryKey: ['public-profile-comments', profile?.id || 'none'],
+    enabled: Boolean(profile?.id && profile?.allow_profile_comments),
+    staleTime: 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previousData) => previousData,
+    queryFn: () => fetchPublicProfileComments(profile.id),
+  });
+  const comments = commentsQuery.data || [];
 
-        const resolvedStats = statsRow || DEFAULT_WATCH_STATS;
-        if (!cancelled) {
-          setProfile(data);
-          setWatchStats({
-            total: Number(resolvedStats.total || 0),
-            seen: Number(resolvedStats.seen || 0),
-            watching: Number(resolvedStats.watching || 0),
-            reading: Number(resolvedStats.reading || 0),
-            completed: Number(resolvedStats.completed || 0),
-          });
-          setSections(nextSections);
-        }
-      } catch {
-        if (!cancelled) setErrorMessage(t('profile.publicLoadFailed'));
-      } finally {
-        if (!cancelled) setIsLoading(false);
-      }
-    }
-
-    loadProfile();
-    return () => { cancelled = true; };
-  }, [language, normalizedUsername, showAdult, t]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadComments() {
-      if (!profile?.id || !profile.allow_profile_comments) {
-        setComments([]);
-        return;
-      }
-
-      setIsCommentsLoading(true);
-      setCommentError('');
-      try {
-        const data = await fetchPublicProfileComments(profile.id);
-        if (!cancelled) setComments(data || []);
-      } catch {
-        if (!cancelled) setCommentError(t('profile.publicCommentLoadFailed'));
-      } finally {
-        if (!cancelled) setIsCommentsLoading(false);
-      }
-    }
-
-    loadComments();
-    return () => { cancelled = true; };
-  }, [profile?.allow_profile_comments, profile?.id, t]);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function loadOverlap() {
-      if (!user?.id || !profile?.id || user.id === profile.id) return;
-      setIsOverlapLoading(true);
-      try {
-        const rows = await fetchWatchlistOverlap(user.id, profile.id);
-        if (cancelled) return;
-        setOverlap(rows);
-        const ids = [...new Set(rows.map((r) => r.title_id).filter(Boolean))];
-        if (ids.length) {
-          const titles = await getTitlesByIds(ids.slice(0, 20));
-          if (!cancelled) setOverlapTitles(filterTitlesForAgeGate(titles, showAdult));
-        }
-      } catch {
-        // silently ignore
-      } finally {
-        if (!cancelled) setIsOverlapLoading(false);
-      }
-    }
-    loadOverlap();
-    return () => { cancelled = true; };
-  }, [user?.id, profile?.id, showAdult]);
+  const overlapQuery = useQuery({
+    queryKey: ['public-profile-overlap', user?.id || 'anon', profile?.id || 'none', showAdult],
+    enabled: Boolean(user?.id && profile?.id && user.id !== profile.id),
+    staleTime: 2 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previousData) => previousData,
+    queryFn: async () => {
+      const rows = await fetchWatchlistOverlap(user.id, profile.id);
+      const ids = [...new Set((rows || []).map((row) => row.title_id).filter(Boolean))].slice(0, 20);
+      return { rows: rows || [], ids };
+    },
+  });
+  const overlapIds = overlapQuery.data?.ids || [];
+  const { titles: overlapTitles } = useCatalogTitlesQuery(overlapIds, {
+    enabled: overlapIds.length > 0,
+    showAdult,
+    queryKeyPrefix: 'public-profile-overlap-titles',
+  });
+  const overlap = overlapQuery.data?.rows ?? null;
+  const isLoading = (profileQuery.isPending && !profileQuery.data)
+    || (Boolean(profile?.id) && topTitleIds.length > 0 && isTopTitlesFetching && topTitles.length === 0);
+  const isCommentsLoading = commentsQuery.isPending && !commentsQuery.data;
+  const isOverlapLoading = overlapQuery.isPending && !overlapQuery.data;
+  const errorMessage = profileQuery.error ? (profileQuery.error.message || t('profile.publicLoadFailed')) : '';
+  const notFound = !normalizedUsername || (profileQuery.data === null && !profileQuery.isPending && !profileQuery.error);
 
   const totalPinned = useMemo(
     () => sections.reduce((count, section) => count + section.titles.length, 0),
@@ -265,7 +231,7 @@ export function PublicProfile() {
         parentCommentId: null,
         commentBody,
       });
-      setComments((current) => [...current, data]);
+      queryClient.setQueryData(['public-profile-comments', profile.id], (current = []) => [...current, data]);
       setCommentDraft('');
       setCommentSuccess(t('profile.publicCommentSuccess'));
       fireProfileNotifications(data.id);
@@ -290,7 +256,7 @@ export function PublicProfile() {
         parentCommentId: parentEntry.id,
         commentBody: body,
       });
-      setComments((current) => [...current, data]);
+      queryClient.setQueryData(['public-profile-comments', profile.id], (current = []) => [...current, data]);
       setReplyDraft('');
       setActiveReplyId(null);
       setExpandedReplies((prev) => new Set([...prev, parentEntry.id]));

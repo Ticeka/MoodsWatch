@@ -4,8 +4,20 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const normalizedTextCache = new Map();
+const searchTokensCache = new Map();
+const searchPhraseCache = new Map();
+const comparableWordsCache = new Map();
+
 function normalizeSearchText(value) {
-  return String(value || '')
+  const cached = normalizedTextCache.get(value);
+  if (cached !== undefined) return cached;
+
+  if (normalizedTextCache.size > 15000) {
+    normalizedTextCache.clear();
+  }
+
+  const result = String(value || '')
     .normalize('NFKC')
     .replace(/[\u200B-\u200D\uFEFF]/g, '')
     .replace(/[×✕✖]/g, ' x ')
@@ -15,6 +27,9 @@ function normalizeSearchText(value) {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+
+  normalizedTextCache.set(value, result);
+  return result;
 }
 
 const BROAD_DISCOVER_TERMS = new Set([
@@ -59,17 +74,37 @@ const BROAD_DISCOVER_TERMS = new Set([
 ]);
 
 export function getSearchPhrase(query) {
-  return normalizeSearchText(query);
+  if (Array.isArray(query)) return '';
+  const cached = searchPhraseCache.get(query);
+  if (cached !== undefined) return cached;
+
+  if (searchPhraseCache.size > 2000) {
+    searchPhraseCache.clear();
+  }
+
+  const result = normalizeSearchText(query);
+  searchPhraseCache.set(query, result);
+  return result;
 }
 
 export function getSearchTokens(query) {
-  return [...new Set(
+  if (Array.isArray(query)) return query;
+  const cached = searchTokensCache.get(query);
+  if (cached !== undefined) return cached;
+
+  if (searchTokensCache.size > 2000) {
+    searchTokensCache.clear();
+  }
+
+  const result = [...new Set(
     normalizeSearchText(query)
       .split(/\s+/)
       .map((token) => token.trim())
       .filter((token) => token.length >= 2)
       .slice(0, 6)
   )];
+  searchTokensCache.set(query, result);
+  return result;
 }
 
 export function getSearchTerms(query) {
@@ -210,12 +245,22 @@ function resolveMatchWeights(matchWeights = {}) {
 }
 
 function getComparableWords(content, maxWordCount = 28) {
-  return [...new Set(
+  const cacheKey = `${maxWordCount}:${content}`;
+  const cached = comparableWordsCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  if (comparableWordsCache.size > 10000) {
+    comparableWordsCache.clear();
+  }
+
+  const result = [...new Set(
     String(content || '')
       .split(/\s+/)
       .filter((word) => word.length >= 2)
       .slice(0, maxWordCount)
   )];
+  comparableWordsCache.set(cacheKey, result);
+  return result;
 }
 
 function resolveTypoDistance(token) {

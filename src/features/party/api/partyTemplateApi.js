@@ -34,6 +34,8 @@ const PARTY_SONG_POOL_CACHE_TTL_MS = 2 * 60 * 1000;
 const partyPresetSongPoolCache = new Map();
 const partyTemplateSongPoolCache = new Map();
 const partySourceSuggestionCache = new Map();
+const partyTemplateCoverFallbackCache = new Map();
+const partyTemplateListingCache = new Map();
 
 function getPartySongPoolCacheEntry(cache, key) {
   const entry = cache.get(key);
@@ -438,6 +440,7 @@ async function fetchPartyTemplateCoverFallbackMap(templateIds = []) {
     .from('party_song_template_items')
     .select('template_id, position, cover_url, source_title_id, resolved_source_title_id, provider_media_id, provider_url')
     .in('template_id', normalizedTemplateIds)
+    .eq('position', 0)
     .order('position', { ascending: true });
 
   if (itemError) {
@@ -492,12 +495,37 @@ async function applyPartyTemplateCoverFallbacks(templates = []) {
     return templates;
   }
 
-  const fallbackCoverMap = await fetchPartyTemplateCoverFallbackMap(
-    missingCoverTemplates.map((template) => template.id),
-  );
+  const now = Date.now();
+  const templatesToFetch = [];
+  const fallbackCoverMap = new Map();
 
-  if (fallbackCoverMap.size === 0) {
-    return templates;
+  missingCoverTemplates.forEach((template) => {
+    const cached = partyTemplateCoverFallbackCache.get(String(template.id));
+    if (cached && cached.expiresAt > now) {
+      if (cached.value) {
+        fallbackCoverMap.set(String(template.id), cached.value);
+      }
+    } else {
+      templatesToFetch.push(template);
+    }
+  });
+
+  if (templatesToFetch.length > 0) {
+    const fetchedMap = await fetchPartyTemplateCoverFallbackMap(
+      templatesToFetch.map((template) => template.id),
+    );
+
+    templatesToFetch.forEach((template) => {
+      const tId = String(template.id);
+      const coverUrl = fetchedMap.get(tId) || '';
+      partyTemplateCoverFallbackCache.set(tId, {
+        value: coverUrl,
+        expiresAt: Date.now() + PARTY_SONG_POOL_CACHE_TTL_MS,
+      });
+      if (coverUrl) {
+        fallbackCoverMap.set(tId, coverUrl);
+      }
+    });
   }
 
   return templates.map((template) => ({
@@ -577,6 +605,8 @@ export function __resetPartyTemplateCachesForTests() {
   partyPresetSongPoolCache.clear();
   partyTemplateSongPoolCache.clear();
   partySourceSuggestionCache.clear();
+  partyTemplateCoverFallbackCache.clear();
+  partyTemplateListingCache.clear();
 }
 
 export async function fetchPartyTemplateSongPool(templateId) {
@@ -664,39 +694,50 @@ export async function fetchPublishedPartySongPresets() {
 export async function fetchPartyTemplates({ tab = 'all', mode = 'all', search = '', userId = null, page = 1, pageSize = 12 } = {}) {
   if (!supabase) return { templates: [], total: 0 };
 
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+  const cacheKey = JSON.stringify({
+    tab,
+    mode,
+    search: String(search || '').toLowerCase().trim(),
+    userId: String(userId || '').trim(),
+    page,
+    pageSize,
+  });
 
-  let query = supabase
-    .from('party_song_templates')
-    .select('*, party_song_template_items(count)', { count: 'exact' })
-    .order('updated_at', { ascending: false })
-    .range(from, to);
+  return getOrCreatePartySongPoolCacheValue(partyTemplateListingCache, cacheKey, async () => {
+    const from = (page - 1) * pageSize;
+    const to = from + pageSize - 1;
 
-  if (tab === 'official') {
-    query = query.eq('is_official', true);
-  } else if (tab === 'mine' && userId) {
-    query = query.eq('owner_user_id', userId);
-  } else {
-    query = query.in('visibility', ['public', 'unlisted']);
-  }
+    let query = supabase
+      .from('party_song_templates')
+      .select('*, party_song_template_items(count)', { count: 'exact' })
+      .order('updated_at', { ascending: false })
+      .range(from, to);
 
-  if (mode === 'quiz') {
-    query = query.in('mode_scope', ['quiz', 'all']);
-  } else if (mode === 'vote') {
-    query = query.in('mode_scope', ['vote', 'all']);
-  }
+    if (tab === 'official') {
+      query = query.eq('is_official', true);
+    } else if (tab === 'mine' && userId) {
+      query = query.eq('owner_user_id', userId);
+    } else {
+      query = query.in('visibility', ['public', 'unlisted']);
+    }
 
-  if (search) {
-    query = query.ilike('name', `%${search}%`);
-  }
+    if (mode === 'quiz') {
+      query = query.in('mode_scope', ['quiz', 'all']);
+    } else if (mode === 'vote') {
+      query = query.in('mode_scope', ['vote', 'all']);
+    }
 
-  const { data, error, count } = await query;
-  if (error) throw error;
+    if (search) {
+      query = query.ilike('name', `%${search}%`);
+    }
 
-  const templates = await applyPartyTemplateCoverFallbacks((data || []).map(mapPartyTemplate));
-  const creatorMap = await fetchPartyTemplateCreatorMap(templates.map((template) => template.ownerUserId));
-  return { templates: applyPartyTemplateCreatorNames(templates, creatorMap), total: count ?? 0 };
+    const { data, error, count } = await query;
+    if (error) throw error;
+
+    const templates = await applyPartyTemplateCoverFallbacks((data || []).map(mapPartyTemplate));
+    const creatorMap = await fetchPartyTemplateCreatorMap(templates.map((template) => template.ownerUserId));
+    return { templates: applyPartyTemplateCreatorNames(templates, creatorMap), total: count ?? 0 };
+  });
 }
 
 export async function fetchPartyTemplateDetail(templateId) {
@@ -789,6 +830,7 @@ export async function createPartyTemplate(templateData, items = [], creatorName 
     .single();
 
   if (tplError) throw tplError;
+  partyTemplateListingCache.clear();
 
   if (items.length > 0) {
     const rows = items.map((item, index) => ({
@@ -863,6 +905,8 @@ export async function updatePartyTemplate(templateId, updates) {
     .single();
 
   if (error) throw error;
+  partyTemplateListingCache.clear();
+  partyTemplateCoverFallbackCache.delete(String(templateId).trim());
   return mapPartyTemplate(data);
 }
 
@@ -876,7 +920,9 @@ export async function deletePartyTemplate(templateId) {
 
   if (error) throw error;
 
+  partyTemplateListingCache.clear();
   partyTemplateSongPoolCache.delete(String(templateId).trim());
+  partyTemplateCoverFallbackCache.delete(String(templateId).trim());
   return true;
 }
 
@@ -930,7 +976,9 @@ export async function replacePartyTemplateItems(templateId, items = []) {
 
   if (error) throw error;
 
+  partyTemplateListingCache.clear();
   partyTemplateSongPoolCache.delete(String(templateId).trim());
+  partyTemplateCoverFallbackCache.delete(String(templateId).trim());
   return rows;
 }
 

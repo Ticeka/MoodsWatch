@@ -187,6 +187,7 @@ import {
   __resetPartySongPoolCachesForTests,
   advancePartyRoom,
   createPartyTemplate,
+  updatePartyTemplate,
   extendPartyQuestionPhase,
   fetchPartySongPool,
   fetchPartyTitleGuessSets,
@@ -1153,6 +1154,7 @@ function makeTemplateQueryBuilder({ selectData = null, selectError = null, inser
 
 describe('partyRemote template CRUD', () => {
   beforeEach(() => {
+    __resetPartySongPoolCachesForTests();
     mockState.operations = [];
     mockState.rpcCalls = [];
     mockState.rpc.mockClear();
@@ -1355,7 +1357,9 @@ describe('partyRemote template CRUD', () => {
         return {
           select: vi.fn(() => ({
             eq: vi.fn(() => orderBuilder),
-            in: vi.fn(() => orderBuilder),
+            in: vi.fn(() => ({
+              eq: vi.fn(() => orderBuilder),
+            })),
           })),
         };
       }
@@ -1494,6 +1498,129 @@ describe('partyRemote template CRUD', () => {
 
     const result = await fetchPartyTemplates();
     expect(result).toEqual({ templates: [], total: 0 });
+  });
+
+  it('fetchPartyTemplates caches fallback covers and clears them on modification', async () => {
+    let itemsQueriesCount = 0;
+    mockState.from.mockImplementation((table) => {
+      if (table === 'party_song_templates') {
+        const templates = [{
+          ...SAMPLE_TEMPLATE_ROW,
+          id: 42,
+          cover_url: '', // trigger fallback
+        }];
+        return {
+          select: vi.fn(function select() { return this; }),
+          order: vi.fn(function order() { return this; }),
+          range: vi.fn(function range() { return this; }),
+          in: vi.fn(function inFn() { return this; }),
+          then: (resolve) => resolve({ data: templates, count: 1, error: null }),
+        };
+      }
+      if (table === 'party_song_template_items') {
+        itemsQueriesCount += 1;
+        return {
+          select: vi.fn(function select() { return this; }),
+          in: vi.fn(function inFn() { return this; }),
+          eq: vi.fn(function eqFn() { return this; }),
+          order: vi.fn(function order() { return this; }),
+          then: (resolve) => resolve({ data: SAMPLE_ITEM_ROWS, error: null }),
+        };
+      }
+      if (table === 'user_profiles') {
+        return {
+          select: vi.fn(function select() { return this; }),
+          in: vi.fn(async () => ({ data: [], error: null })),
+        };
+      }
+      if (table === 'canonical_titles') {
+        return {
+          select: vi.fn(function select() { return this; }),
+          in: vi.fn(async () => ({
+            data: [{ id: 55, cover_image: 'https://cdn.example.com/fallback.jpg' }],
+            error: null,
+          })),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    });
+
+    // First call (cold) -> should fetch from database items
+    const result1 = await fetchPartyTemplates();
+    expect(result1.templates[0].coverUrl).toBeTruthy();
+    expect(itemsQueriesCount).toBe(1);
+
+    // Second call (warm cache) -> should reuse cache and not query items table
+    const result2 = await fetchPartyTemplates();
+    expect(result2.templates[0].coverUrl).toBe(result1.templates[0].coverUrl);
+    expect(itemsQueriesCount).toBe(1);
+
+    // Update template -> should clear the cache
+    mockState.from.mockImplementation((table) => {
+      if (table === 'party_song_templates') {
+        return {
+          update: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              select: vi.fn(() => ({
+                single: vi.fn(async () => ({ data: SAMPLE_TEMPLATE_ROW, error: null })),
+              })),
+            })),
+          })),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    });
+    await updatePartyTemplate(42, { name: 'New Name' });
+
+    // Restore select implementation
+    let nextItemsQueriesCount = 0;
+    mockState.from.mockImplementation((table) => {
+      if (table === 'party_song_templates') {
+        const templates = [{
+          ...SAMPLE_TEMPLATE_ROW,
+          id: 42,
+          cover_url: '',
+        }];
+        return {
+          select: vi.fn(function select() { return this; }),
+          order: vi.fn(function order() { return this; }),
+          range: vi.fn(function range() { return this; }),
+          in: vi.fn(function inFn() { return this; }),
+          then: (resolve) => resolve({ data: templates, count: 1, error: null }),
+        };
+      }
+      if (table === 'party_song_template_items') {
+        nextItemsQueriesCount += 1;
+        return {
+          select: vi.fn(function select() { return this; }),
+          in: vi.fn(function inFn() { return this; }),
+          eq: vi.fn(function eqFn() { return this; }),
+          order: vi.fn(function order() { return this; }),
+          then: (resolve) => resolve({ data: SAMPLE_ITEM_ROWS, error: null }),
+        };
+      }
+      if (table === 'user_profiles') {
+        return {
+          select: vi.fn(function select() { return this; }),
+          in: vi.fn(async () => ({ data: [], error: null })),
+        };
+      }
+      if (table === 'canonical_titles') {
+        return {
+          select: vi.fn(function select() { return this; }),
+          in: vi.fn(async () => ({
+            data: [{ id: 55, cover_image: 'https://cdn.example.com/fallback.jpg' }],
+            error: null,
+          })),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    });
+
+    // Third call -> should fetch from database items again because cache was cleared
+    const result3 = await fetchPartyTemplates();
+    expect(result3.templates[0].coverUrl).toBeTruthy();
+    expect(nextItemsQueriesCount).toBe(1);
   });
 
   it('fetchPartyTitleGuessSets returns an empty list when the schema is not deployed yet', async () => {

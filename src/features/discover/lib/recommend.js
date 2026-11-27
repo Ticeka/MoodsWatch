@@ -51,7 +51,7 @@ async function fetchSearchResultsFromDB({ query = '', type = 'all', page = 1, pa
   const safePage = Math.max(1, page);
   const safePageSize = Math.max(1, pageSize);
   const chunkSize = Math.max(120, safePageSize * 4);
-  const allRecords = await fetchDiscoverSearchResults({ query, type, chunkSize, showAdult });
+  const allRecords = await fetchDiscoverSearchResults({ query, type, chunkSize, showAdult, limit: 120 });
 
   const dedupedItems = collapseTitlesByFranchise(allRecords);
   const start = (safePage - 1) * safePageSize;

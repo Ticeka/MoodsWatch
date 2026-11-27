@@ -1,4 +1,5 @@
-import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
 import { listTitles, getCacheInfo, clearTitlesCache } from '../lib/recommend';
 import { clearEntitySearchCache, searchPosts, searchProfiles, searchTierlists } from '../api/entitySearchApi';
 import { getSearchIntent } from '../lib/searchMatch';
@@ -18,12 +19,22 @@ function resolveEntityLimit(scope, query) {
   if (!isEntityScope) {
     return intent.isBroad || intent.isShort ? ENTITY_PREVIEW_LIMIT : ENTITY_FOCUSED_PREVIEW_LIMIT;
   }
+
   return intent.isBroad || intent.isShort ? ENTITY_FULL_LIMIT : ENTITY_FOCUSED_FULL_LIMIT;
 }
 
 const INITIAL_TITLE_STATE = { items: [], total: 0, totalPages: 1, page: 1 };
-const INITIAL_FLAG_STATE = { titles: false, posts: false, people: false, tierlists: false };
-const INITIAL_ERROR_STATE = { titles: '', posts: '', people: '', tierlists: '' };
+
+function createEmptyTitleState(page) {
+  return {
+    ...INITIAL_TITLE_STATE,
+    page: Math.max(1, Number(page) || 1),
+  };
+}
+
+function buildErrorMessage(result, fallbackMessage) {
+  return result.error?.message || fallbackMessage || '';
+}
 
 export function useDiscoverResults({
   query,
@@ -36,104 +47,101 @@ export function useDiscoverResults({
   userId,
   t,
 }) {
-  const [titlesState, setTitlesState] = useState(INITIAL_TITLE_STATE);
-  const [posts, setPosts] = useState([]);
-  const [profiles, setProfiles] = useState([]);
-  const [tierlists, setTierlists] = useState([]);
-  const [loading, setLoading] = useState(INITIAL_FLAG_STATE);
-  const [error, setError] = useState(INITIAL_ERROR_STATE);
-  const [catalogInfo, setCatalogInfo] = useState(getCacheInfo());
-  const loadRequestRef = useRef(0);
-
-  const load = useCallback(async (overrides = {}) => {
-    const params = {
-      page: scope === 'titles' ? page : 1,
-      titleType,
-      query,
-      tag,
-      sortBy,
-      scope,
-      ...overrides,
-    };
-    const requestId = ++loadRequestRef.current;
-    const titlePageSize = params.scope === 'titles' ? TITLE_PAGE_SIZE : TITLE_PREVIEW_SIZE;
-    const entityLimit = resolveEntityLimit(params.scope, params.query);
-
-    setLoading({ titles: true, posts: true, people: true, tierlists: true });
-    setError(INITIAL_ERROR_STATE);
-
-    const [titlesResult, postsResult, profilesResult, tierlistsResult] = await Promise.allSettled([
-      listTitles({
-        type: params.titleType,
-        query: params.query,
-        tag: params.tag,
-        sortBy: params.sortBy,
-        page: params.page,
-        pageSize: titlePageSize,
-        showAdult,
-      }),
-      searchPosts({ query: params.query, limit: entityLimit, showAdult }),
-      searchProfiles({ query: params.query, limit: entityLimit }),
-      searchTierlists({ query: params.query, userId, limit: entityLimit }),
-    ]);
-
-    if (requestId !== loadRequestRef.current) return;
-
-    startTransition(() => {
-      setCatalogInfo(getCacheInfo());
-
-      if (titlesResult.status === 'fulfilled') {
-        setTitlesState(titlesResult.value);
-      } else {
-        console.error(titlesResult.reason);
-        setTitlesState(INITIAL_TITLE_STATE);
-        setError((prev) => ({ ...prev, titles: titlesResult.reason?.message || t('discover.discoverCatalogError') }));
-      }
-
-      if (postsResult.status === 'fulfilled') {
-        setPosts(postsResult.value);
-      } else {
-        console.error(postsResult.reason);
-        setPosts([]);
-        setError((prev) => ({ ...prev, posts: postsResult.reason?.message || t('discover.postsLoadError') }));
-      }
-
-      if (profilesResult.status === 'fulfilled') {
-        setProfiles(profilesResult.value);
-      } else {
-        console.error(profilesResult.reason);
-        setProfiles([]);
-        setError((prev) => ({ ...prev, people: profilesResult.reason?.message || t('discover.peopleLoadError') }));
-      }
-
-      if (tierlistsResult.status === 'fulfilled') {
-        setTierlists(tierlistsResult.value);
-      } else {
-        console.error(tierlistsResult.reason);
-        setTierlists([]);
-        setError((prev) => ({ ...prev, tierlists: tierlistsResult.reason?.message || t('discover.tierlistsLoadError') }));
-      }
-
-      setLoading(INITIAL_FLAG_STATE);
-    });
-  }, [page, query, scope, showAdult, sortBy, t, tag, titleType, userId]);
+  const [debouncedParams, setDebouncedParams] = useState({
+    query,
+    tag,
+    page,
+    scope,
+    titleType,
+    sortBy,
+  });
 
   useEffect(() => {
     const delay = query.trim().length >= 2 ? 220 : tag ? 120 : 0;
-    const timeoutId = window.setTimeout(() => { load(); }, delay);
+    const timeoutId = window.setTimeout(() => {
+      setDebouncedParams({ query, tag, page, scope, titleType, sortBy });
+    }, delay);
+
     return () => window.clearTimeout(timeoutId);
-  }, [load, query, tag]);
+  }, [page, query, scope, sortBy, tag, titleType]);
+
+  const titlePageSize = debouncedParams.scope === 'titles' ? TITLE_PAGE_SIZE : TITLE_PREVIEW_SIZE;
+  const entityLimit = resolveEntityLimit(debouncedParams.scope, debouncedParams.query);
+
+  const queryResults = useQueries({
+    queries: [
+      {
+        queryKey: ['discover', 'titles', debouncedParams, showAdult],
+        queryFn: () => listTitles({
+          type: debouncedParams.titleType,
+          query: debouncedParams.query,
+          tag: debouncedParams.tag,
+          sortBy: debouncedParams.sortBy,
+          page: debouncedParams.scope === 'titles' ? debouncedParams.page : 1,
+          pageSize: titlePageSize,
+          showAdult,
+        }),
+        placeholderData: (previousData) => previousData,
+        staleTime: 2 * 60_000,
+        gcTime: 15 * 60_000,
+      },
+      {
+        queryKey: ['discover', 'posts', debouncedParams.query, entityLimit, showAdult],
+        queryFn: () => searchPosts({ query: debouncedParams.query, limit: entityLimit, showAdult }),
+        placeholderData: (previousData) => previousData,
+        staleTime: 60_000,
+        gcTime: 10 * 60_000,
+      },
+      {
+        queryKey: ['discover', 'profiles', debouncedParams.query, entityLimit],
+        queryFn: () => searchProfiles({ query: debouncedParams.query, limit: entityLimit }),
+        placeholderData: (previousData) => previousData,
+        staleTime: 60_000,
+        gcTime: 10 * 60_000,
+      },
+      {
+        queryKey: ['discover', 'tierlists', debouncedParams.query, userId || 'anon', entityLimit],
+        queryFn: () => searchTierlists({ query: debouncedParams.query, userId, limit: entityLimit }),
+        placeholderData: (previousData) => previousData,
+        staleTime: 60_000,
+        gcTime: 10 * 60_000,
+      },
+    ],
+  });
+
+  const [titlesQuery, postsQuery, profilesQuery, tierlistsQuery] = queryResults;
+
+  const catalogInfo = getCacheInfo();
 
   useEffect(() => {
     const handleRebuild = () => {
       clearTitlesCache();
       clearEntitySearchCache();
-      setCatalogInfo(getCacheInfo());
-      load();
+      void Promise.all(queryResults.map((result) => result.refetch()));
     };
+
     window.addEventListener('moodtoon:recommendations-rebuild', handleRebuild);
     return () => window.removeEventListener('moodtoon:recommendations-rebuild', handleRebuild);
-  }, [load]);
+  }, [queryResults]);
+
+  const titlesState = titlesQuery.data || createEmptyTitleState(debouncedParams.page);
+  const posts = postsQuery.data || [];
+  const profiles = profilesQuery.data || [];
+  const tierlists = tierlistsQuery.data || [];
+
+  const loading = useMemo(() => ({
+    titles: titlesQuery.isPending && !titlesQuery.data,
+    posts: postsQuery.isPending && !postsQuery.data,
+    people: profilesQuery.isPending && !profilesQuery.data,
+    tierlists: tierlistsQuery.isPending && !tierlistsQuery.data,
+  }), [postsQuery.data, postsQuery.isPending, profilesQuery.data, profilesQuery.isPending, tierlistsQuery.data, tierlistsQuery.isPending, titlesQuery.data, titlesQuery.isPending]);
+
+  const error = useMemo(() => ({
+    titles: buildErrorMessage(titlesQuery, t('discover.discoverCatalogError')),
+    posts: buildErrorMessage(postsQuery, t('discover.postsLoadError')),
+    people: buildErrorMessage(profilesQuery, t('discover.peopleLoadError')),
+    tierlists: buildErrorMessage(tierlistsQuery, t('discover.tierlistsLoadError')),
+  }), [postsQuery, profilesQuery, t, tierlistsQuery, titlesQuery]);
 
   return {
     titlesState,
@@ -143,6 +151,8 @@ export function useDiscoverResults({
     loading,
     error,
     catalogInfo,
-    retry: load,
+    retry: () => Promise.all(queryResults.map((result) => result.refetch())),
   };
 }
+
+export default useDiscoverResults;

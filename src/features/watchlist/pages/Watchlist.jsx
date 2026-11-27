@@ -4,7 +4,7 @@ import { useFavoriteTitles } from '@/features/profile/hooks/useFavoriteTitles';
 import { useProfilePreferences } from '@/features/profile/hooks/useProfilePreferences';
 import { Button } from '@/shared/components/ui/Button';
 import { TitleCard } from '@/shared/components/ui/Card';
-import { getTitlesByIds } from '@/features/discover/lib/recommend';
+import { useCatalogTitlesQuery } from '@/features/discover/hooks/useCatalogTitlesQuery';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { LIST_STATUS_OPTIONS, MOODS, getLocalizedLabel, getLocalizedMoodName, getMoodOptionsForAgeGate } from '@/shared/data/moods';
@@ -137,8 +137,6 @@ export function Watchlist() {
   const [filter, setFilter] = useState('all');
   const [sortBy, setSortBy] = useState('recent');
   const [listPage, setListPage] = useState(0);
-  const [titleLibrary, setTitleLibrary] = useState([]);
-  const [isTitlesLoading, setIsTitlesLoading] = useState(true);
   const [isSavingMoods, setIsSavingMoods] = useState(false);
   const [activeTab, setActiveTab] = useState('list');
   const [shareTarget, setShareTarget] = useState(null);
@@ -156,34 +154,14 @@ export function Watchlist() {
     ]),
     [favoriteTitleIds, hydratedTitleMap, watchlist]
   );
-  const titleIdsKey = useMemo(() => titleIds.join(','), [titleIds]);
-
-  useEffect(() => {
-    async function fetchWatchlistTitles() {
-      const requestedIds = titleIdsKey
-        ? titleIdsKey.split(',').map((value) => Number(value)).filter(Boolean)
-        : [];
-
-      if (requestedIds.length === 0) {
-        setTitleLibrary([]);
-        setIsTitlesLoading(false);
-        return;
-      }
-
-      setIsTitlesLoading(true);
-
-      try {
-        const titlesData = await getTitlesByIds(requestedIds);
-        setTitleLibrary(titlesData);
-      } catch (error) {
-        console.error('Failed to load watchlist titles', error);
-      } finally {
-        setIsTitlesLoading(false);
-      }
-    }
-
-    fetchWatchlistTitles();
-  }, [titleIdsKey]);
+  const {
+    titles: titleLibrary,
+    isFetching: isTitleLibraryFetching,
+  } = useCatalogTitlesQuery(titleIds, {
+    enabled: titleIds.length > 0,
+    showAdult: true,
+    queryKeyPrefix: 'watchlist-library-titles',
+  });
 
   const mergedTitleMap = useMemo(() => {
     const next = new Map(hydratedTitleMap);
@@ -195,7 +173,7 @@ export function Watchlist() {
 
   const isPageLoading =
     isWatchlistLoading ||
-    ((titleIds.length > 0 || isWatchlistTitleMetadataLoading) && isTitlesLoading && mergedTitleMap.size === 0) ||
+    ((titleIds.length > 0 || isWatchlistTitleMetadataLoading) && isTitleLibraryFetching && mergedTitleMap.size === 0) ||
     (watchlist.length > 0 && mergedTitleMap.size === 0);
 
   const populatedList = useMemo(() => {

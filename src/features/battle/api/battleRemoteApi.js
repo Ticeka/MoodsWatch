@@ -451,7 +451,7 @@ export async function fetchRemoteBattleSession(userId, sessionId) {
   return mapRowToSession(data);
 }
 
-export async function persistRemoteBattleSession(userId, session) {
+export async function persistRemoteBattleSession(userId, session, options = {}) {
   if (!hasRemote(userId) || !session) {
     return session;
   }
@@ -502,9 +502,21 @@ export async function persistRemoteBattleSession(userId, session) {
     throw sessionError;
   }
 
-  await syncRemoteBattleVotes(userId, currentSession);
+  const shouldSkipEmptyVotePrune = (
+    options?.skipEmptyVotePrune === true
+    && (currentSession.history || []).length === 0
+  );
+  const voteSyncPromise = shouldSkipEmptyVotePrune
+    ? Promise.resolve()
+    : syncRemoteBattleVotes(userId, currentSession);
+  const rollupPromise = currentSession.status === 'completed'
+    ? refreshRemoteBattleDeckRollup(currentSession.deckFingerprint)
+    : Promise.resolve();
+
   if (currentSession.status === 'completed') {
-    await refreshRemoteBattleDeckRollup(currentSession.deckFingerprint);
+    await Promise.all([voteSyncPromise, rollupPromise]);
+  } else {
+    await voteSyncPromise;
   }
 
   return currentSession;

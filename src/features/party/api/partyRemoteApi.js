@@ -1300,6 +1300,24 @@ export async function submitPartyAnswer({
     return null;
   }
 
+  // Pre-validate locally to avoid redundant DB reads if the client already knows the round has advanced or closed
+  if (expectedMatchId && String(room.current_match.id || '') !== String(expectedMatchId || '')) {
+    throw new Error('This round has already advanced.');
+  }
+
+  const localRound = getPartyCurrentRound(room.current_match);
+  if (!localRound) {
+    throw new Error('This round is unavailable.');
+  }
+
+  if (expectedRoundId && String(localRound.id || '') !== String(expectedRoundId || '')) {
+    throw new Error('This round has already advanced.');
+  }
+
+  if (!isPartyAnswerWindowOpen(room.current_match)) {
+    throw new Error('This round is already closed.');
+  }
+
   const freshRoom = await fetchPartyRoomRecordById(room.id);
   if (!freshRoom?.current_match) {
     throw new Error('This room is no longer active.');

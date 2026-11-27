@@ -655,7 +655,9 @@ export function BattleBuilderPage() {
         let session = saveBattleSession(createBattleSession(deck, {}));
         if (user?.id) {
           try {
-            session = saveBattleSession(await persistRemoteBattleSession(user.id, session));
+            session = saveBattleSession(await persistRemoteBattleSession(user.id, session, {
+              skipEmptyVotePrune: true,
+            }));
           } catch (saveError) {
             console.warn('Failed to persist song battle session remotely', saveError);
           }
@@ -1379,7 +1381,9 @@ export function BattleBuilderPage() {
         }));
         if (user?.id) {
           try {
-            session = saveBattleSession(await persistRemoteBattleSession(user.id, session));
+            session = saveBattleSession(await persistRemoteBattleSession(user.id, session, {
+              skipEmptyVotePrune: true,
+            }));
           } catch (saveError) {
             console.warn('Failed to persist battle session remotely', saveError);
             toast.error(t('battle.startAfterSaveFailed'));

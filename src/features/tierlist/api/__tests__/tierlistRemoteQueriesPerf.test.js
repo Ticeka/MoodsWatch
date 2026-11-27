@@ -8,8 +8,8 @@
 //      from cache (zero new DB roundtrips).
 //   4. In-flight cache: parallel identical calls collapse to one set of DB
 //      queries.
-//   5. fetchRemoteLists honors skipRows/skipPoolItems so callers that don't
-//      need rows pay only one query, not three.
+//   5. fetchRemoteLists embeds rows/pool items when requested, while
+//      honoring skipRows/skipPoolItems so callers pay for only what they need.
 //   6. Limits/ranges (publicLimit, ownedLimit, ownedOffset) make it onto the
 //      query unchanged.
 //   7. Owner-stats query only selects `template_id, is_public` — never the
@@ -18,8 +18,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   attachDefaultRecorder,
-  countOps,
-  findOp,
   resetMockState,
   setTableHandler,
 } from '@/shared/testing/supabaseRecorderHelpers';
@@ -86,6 +84,30 @@ function makeListRow(overrides = {}) {
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
+  };
+}
+
+function makeListRowWithEmbeddedItems(overrides = {}) {
+  const row = makeListRow(overrides);
+  return {
+    ...row,
+    tierlist_list_rows: [
+      {
+        id: `${row.id}-row-s`,
+        list_id: row.id,
+        position: 0,
+        label: 'S',
+        color: '#ffffff',
+        title_ids: [1, 2],
+      },
+    ],
+    tierlist_list_pool_items: [
+      {
+        list_id: row.id,
+        title_id: 3,
+        position: 0,
+      },
+    ],
   };
 }
 
@@ -210,13 +232,11 @@ describe('tierlist remote queries — query performance', () => {
   });
 
   describe('fetchRemoteLists', () => {
-    it('default fetch issues 3 selects: lists, list_rows, list_pool_items', async () => {
-      const listRow = makeListRow();
+    it('default fetch embeds rows + pool items in one lists select', async () => {
+      const listRow = makeListRowWithEmbeddedItems({ id: 'lst-embedded' });
       setTableHandler(mockState, 'tierlist_lists', () => ({ data: [listRow], error: null }));
-      setTableHandler(mockState, 'tierlist_list_rows', () => ({ data: [], error: null }));
-      setTableHandler(mockState, 'tierlist_list_pool_items', () => ({ data: [], error: null }));
 
-      await queriesApi.fetchRemoteLists('user-default', {
+      const result = await queriesApi.fetchRemoteLists('user-default', {
         includePublic: false,
         includeOwned: true,
         skipPoolItems: false,
@@ -228,8 +248,13 @@ describe('tierlist remote queries — query performance', () => {
       );
 
       expect(selectsByTable('tierlist_lists')).toHaveLength(1);
-      expect(selectsByTable('tierlist_list_rows')).toHaveLength(1);
-      expect(selectsByTable('tierlist_list_pool_items')).toHaveLength(1);
+      expect(selectsByTable('tierlist_list_rows')).toHaveLength(0);
+      expect(selectsByTable('tierlist_list_pool_items')).toHaveLength(0);
+      const listSelect = selectsByTable('tierlist_lists')[0];
+      expect(listSelect.select).toContain('tierlist_list_rows');
+      expect(listSelect.select).toContain('tierlist_list_pool_items');
+      expect(result[0].rows).toHaveLength(1);
+      expect(result[0].poolTitleIds).toEqual([3]);
     });
 
     it('skipRows + skipPoolItems short-circuits to a single lists select', async () => {
@@ -247,20 +272,28 @@ describe('tierlist remote queries — query performance', () => {
       expect(mockState.ops.filter((op) => op.table === 'tierlist_list_pool_items')).toHaveLength(0);
     });
 
-    it('skipPoolItems but rows-fetched issues 2 selects (lists + rows only)', async () => {
-      setTableHandler(mockState, 'tierlist_lists', () => ({ data: [makeListRow()], error: null }));
-      setTableHandler(mockState, 'tierlist_list_rows', () => ({ data: [], error: null }));
+    it('skipPoolItems but rows-fetched embeds only rows', async () => {
+      const listRow = makeListRowWithEmbeddedItems({ id: 'lst-rows-only' });
+      delete listRow.tierlist_list_pool_items;
+      setTableHandler(mockState, 'tierlist_lists', () => ({
+        data: [listRow],
+        error: null,
+      }));
 
-      await queriesApi.fetchRemoteLists('user-rows-only', {
+      const result = await queriesApi.fetchRemoteLists('user-rows-only', {
         includePublic: false,
         includeOwned: true,
         skipPoolItems: true,
         skipRows: false,
       });
 
-      expect(mockState.ops.filter((op) => op.table === 'tierlist_lists' && op.action === 'select')).toHaveLength(1);
-      expect(mockState.ops.filter((op) => op.table === 'tierlist_list_rows' && op.action === 'select')).toHaveLength(1);
+      const listSelect = mockState.ops.find((op) => op.table === 'tierlist_lists' && op.action === 'select');
+      expect(listSelect?.select).toContain('tierlist_list_rows');
+      expect(listSelect?.select).not.toContain('tierlist_list_pool_items');
+      expect(mockState.ops.filter((op) => op.table === 'tierlist_list_rows' && op.action === 'select')).toHaveLength(0);
       expect(mockState.ops.filter((op) => op.table === 'tierlist_list_pool_items')).toHaveLength(0);
+      expect(result[0].rows).toHaveLength(1);
+      expect(result[0].poolTitleIds).toEqual([]);
     });
 
     it('forwards ownedLimit/ownedOffset to .range() exactly', async () => {
@@ -283,7 +316,7 @@ describe('tierlist remote queries — query performance', () => {
       expect(ownedSelect?.range).toEqual([50, 74]);
     });
 
-    it('rows + pool fetch use a single .in(list_id, [...]) batch even for many lists', async () => {
+    it('falls back to batched child selects if embedded rows are unavailable', async () => {
       const listRows = Array.from({ length: 12 }, (_, i) => makeListRow({ id: `lst-${i}` }));
       setTableHandler(mockState, 'tierlist_lists', () => ({ data: listRows, error: null }));
       setTableHandler(mockState, 'tierlist_list_rows', () => ({ data: [], error: null }));

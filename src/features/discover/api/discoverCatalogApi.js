@@ -233,6 +233,7 @@ export async function fetchDiscoverSearchResults({
   type = 'all',
   chunkSize = 120,
   showAdult = false,
+  limit = null,
 } = {}) {
   ensureSupabaseConnected();
 
@@ -269,7 +270,7 @@ export async function fetchDiscoverSearchResults({
     }
 
     allRecords = allRecords.concat(mapRecords(data));
-    if (data.length < chunkSize || allRecords.length >= totalCount) {
+    if (data.length < chunkSize || allRecords.length >= totalCount || (limit !== null && allRecords.length >= limit)) {
       break;
     }
     from += chunkSize;

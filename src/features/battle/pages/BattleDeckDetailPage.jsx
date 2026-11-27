@@ -184,7 +184,9 @@ export function BattleDeckDetailPage() {
 
       if (user?.id) {
         try {
-          session = saveBattleSession(await persistRemoteBattleSession(user.id, session));
+          session = saveBattleSession(await persistRemoteBattleSession(user.id, session, {
+            skipEmptyVotePrune: true,
+          }));
         } catch {
           toast.error('Saved locally — cloud sync failed.');
         }

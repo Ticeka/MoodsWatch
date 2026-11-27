@@ -143,6 +143,113 @@ export async function fetchRemoteTemplates(userId = null, options = {}) {
   }
 }
 
+function buildRemoteListSelect({ includeRows = false, includePoolItems = false } = {}) {
+  return [
+    REMOTE_LIST_SELECT,
+    includeRows ? `tierlist_list_rows(${REMOTE_LIST_ROWS_SELECT})` : '',
+    includePoolItems ? `tierlist_list_pool_items(${REMOTE_LIST_POOL_SELECT})` : '',
+  ].filter(Boolean).join(', ');
+}
+
+function isMissingEmbeddedListItemsError(error) {
+  const haystack = [
+    error?.message,
+    error?.details,
+    error?.hint,
+    error?.code,
+  ].map((value) => String(value || '').toLowerCase()).join(' ');
+
+  return (
+    haystack.includes('relationship')
+    && (
+      haystack.includes('tierlist_list_rows')
+      || haystack.includes('tierlist_list_pool_items')
+    )
+  ) || (
+    haystack.includes('schema cache')
+    && (
+      haystack.includes('tierlist_list_rows')
+      || haystack.includes('tierlist_list_pool_items')
+    )
+  );
+}
+
+async function fetchRemoteListRows(selectValue, {
+  includePublic,
+  includeOwned,
+  publicLimit,
+  ownedLimit,
+  ownedOffset,
+  showAdult,
+  userId,
+}) {
+  const requests = [];
+
+  if (includePublic) {
+    let publicListsQuery = supabase
+      .from('tierlist_lists')
+      .select(selectValue)
+      .eq('is_public', true)
+      .order('updated_at', { ascending: false })
+      .order('play_count', { ascending: false });
+
+    publicListsQuery = applyAdultContentQueryFilter(publicListsQuery, showAdult);
+
+    if (publicLimit !== null) {
+      publicListsQuery = publicListsQuery.limit(publicLimit);
+    }
+
+    requests.push(publicListsQuery);
+  }
+
+  if (includeOwned) {
+    let ownedListsQuery = supabase
+      .from('tierlist_lists')
+      .select(selectValue)
+      .eq('owner_user_id', userId)
+      .order('updated_at', { ascending: false })
+      .order('play_count', { ascending: false });
+
+    ownedListsQuery = applyAdultContentQueryFilter(ownedListsQuery, showAdult);
+
+    if (ownedLimit !== null) {
+      ownedListsQuery = ownedListsQuery.range(ownedOffset, ownedOffset + ownedLimit - 1);
+    }
+
+    requests.push(ownedListsQuery);
+  }
+
+  const results = await Promise.all(requests);
+  const listRows = [];
+
+  for (const { data, error } of results) {
+    if (error) {
+      return { listRows, error };
+    }
+    listRows.push(...(data || []));
+  }
+
+  return { listRows, error: null };
+}
+
+function collectEmbeddedListRows(listRows = [], propertyName) {
+  return listRows.flatMap((row) => (
+    Array.isArray(row?.[propertyName]) ? row[propertyName] : []
+  ));
+}
+
+function groupRowsByListId(rows = []) {
+  const grouped = new Map();
+  (rows || []).forEach((row) => {
+    const listId = row?.list_id;
+    if (!grouped.has(listId)) {
+      grouped.set(listId, []);
+    }
+    grouped.get(listId).push(row);
+  });
+  return grouped;
+}
+
 export async function fetchRemoteLists(userId = null, options = {}) {
   if (!supabase) {
     return [];
@@ -178,51 +285,43 @@ export async function fetchRemoteLists(userId = null, options = {}) {
 
   const cacheVersion = getRemoteCacheVersion();
   const request = (async () => {
-    const requests = [];
-
-    if (includePublic) {
-      let publicListsQuery = supabase
-        .from('tierlist_lists')
-        .select(REMOTE_LIST_SELECT)
-        .eq('is_public', true)
-        .order('updated_at', { ascending: false })
-        .order('play_count', { ascending: false });
-
-      publicListsQuery = applyAdultContentQueryFilter(publicListsQuery, showAdult);
-
-      if (publicLimit !== null) {
-        publicListsQuery = publicListsQuery.limit(publicLimit);
-      }
-
-      requests.push(publicListsQuery);
-    }
-
-    if (includeOwned) {
-      let ownedListsQuery = supabase
-        .from('tierlist_lists')
-        .select(REMOTE_LIST_SELECT)
-        .eq('owner_user_id', userId)
-        .order('updated_at', { ascending: false })
-        .order('play_count', { ascending: false });
-
-      ownedListsQuery = applyAdultContentQueryFilter(ownedListsQuery, showAdult);
-
-      if (ownedLimit !== null) {
-        ownedListsQuery = ownedListsQuery.range(ownedOffset, ownedOffset + ownedLimit - 1);
-      }
-
-      requests.push(ownedListsQuery);
-    }
-
-    const results = await Promise.all(requests);
-    const listRows = [];
-
-    results.forEach(({ data, error }) => {
-      if (error) {
-        throw error;
-      }
-      listRows.push(...(data || []));
+    const shouldEmbedRows = !skipRows;
+    const shouldEmbedPoolItems = !skipPoolItems;
+    const embeddedSelect = buildRemoteListSelect({
+      includeRows: shouldEmbedRows,
+      includePoolItems: shouldEmbedPoolItems,
     });
+    let embeddedItemsAvailable = shouldEmbedRows || shouldEmbedPoolItems;
+    let { listRows, error: listError } = await fetchRemoteListRows(embeddedSelect, {
+      includePublic,
+      includeOwned,
+      publicLimit,
+      ownedLimit,
+      ownedOffset,
+      showAdult,
+      userId,
+    });
+
+    if (listError) {
+      if (!embeddedItemsAvailable || !isMissingEmbeddedListItemsError(listError)) {
+        throw listError;
+      }
+
+      const fallbackResult = await fetchRemoteListRows(REMOTE_LIST_SELECT, {
+        includePublic,
+        includeOwned,
+        publicLimit,
+        ownedLimit,
+        ownedOffset,
+        showAdult,
+        userId,
+      });
+      if (fallbackResult.error) {
+        throw fallbackResult.error;
+      }
+      listRows = fallbackResult.listRows;
+      embeddedItemsAvailable = false;
+    }
 
     const dedupedLists = uniqueById(listRows);
     if (dedupedLists.length === 0) {
@@ -238,41 +337,47 @@ export async function fetchRemoteLists(userId = null, options = {}) {
     }
 
     const listIds = dedupedLists.map((entry) => entry.id);
-    const rowsData = skipRows
-      ? []
-      : await (async () => {
-        const { data, error } = await supabase
-          .from('tierlist_list_rows')
-          .select(REMOTE_LIST_ROWS_SELECT)
-          .in('list_id', listIds);
+    const hasEmbeddedRows = shouldEmbedRows && embeddedItemsAvailable && dedupedLists.every((row) => Array.isArray(row?.tierlist_list_rows));
+    const hasEmbeddedPoolItems = shouldEmbedPoolItems && embeddedItemsAvailable && dedupedLists.every((row) => Array.isArray(row?.tierlist_list_pool_items));
 
-        if (error) throw error;
-        return data || [];
-      })();
+    let rowsPromise = Promise.resolve([]);
+    if (!skipRows) {
+      rowsPromise = hasEmbeddedRows
+        ? Promise.resolve(collectEmbeddedListRows(dedupedLists, 'tierlist_list_rows'))
+        : (async () => {
+          const { data, error } = await supabase
+            .from('tierlist_list_rows')
+            .select(REMOTE_LIST_ROWS_SELECT)
+            .in('list_id', listIds);
 
-    if (skipPoolItems) {
-      const result = dedupedLists.map((listRow) => fromRemoteList(
-        listRow,
-        rowsData.filter((entry) => entry.list_id === listRow.id),
-        []
-      ));
-      if (cacheVersion === getRemoteCacheVersion()) {
-        writeTimedCache(remoteListsResultCache, requestKey, result);
-      }
-      return result;
+          if (error) throw error;
+          return data || [];
+        })();
     }
 
-    const { data: poolData, error: poolError } = await supabase
-      .from('tierlist_list_pool_items')
-      .select(REMOTE_LIST_POOL_SELECT)
-      .in('list_id', listIds);
+    let poolPromise = Promise.resolve([]);
+    if (!skipPoolItems) {
+      poolPromise = hasEmbeddedPoolItems
+        ? Promise.resolve(collectEmbeddedListRows(dedupedLists, 'tierlist_list_pool_items'))
+        : (async () => {
+          const { data, error } = await supabase
+            .from('tierlist_list_pool_items')
+            .select(REMOTE_LIST_POOL_SELECT)
+            .in('list_id', listIds);
 
-    if (poolError) throw poolError;
+          if (error) throw error;
+          return data || [];
+        })();
+    }
+
+    const [rowsData, poolData] = await Promise.all([rowsPromise, poolPromise]);
+    const rowsByListId = groupRowsByListId(rowsData);
+    const poolByListId = groupRowsByListId(poolData);
 
     const result = dedupedLists.map((listRow) => fromRemoteList(
       listRow,
-      (rowsData || []).filter((entry) => entry.list_id === listRow.id),
-      (poolData || []).filter((entry) => entry.list_id === listRow.id)
+      rowsByListId.get(listRow.id) || [],
+      poolByListId.get(listRow.id) || []
     ));
     if (cacheVersion === getRemoteCacheVersion()) {
       writeTimedCache(remoteListsResultCache, requestKey, result);
