@@ -231,8 +231,8 @@ function clearCatalogStorage() {
 
 hydrateCatalogFromStorage();
 
-export async function fetchTitlesPageFromSupabase({ type = 'all', query = '', tag: _tag = '', sortBy = 'popularity', page = 1, pageSize = DEFAULT_PAGE_SIZE, showAdult = true } = {}) {
-  return fetchDiscoverTitlesPage({ type, query, sortBy, page, pageSize, showAdult });
+export async function fetchTitlesPageFromSupabase({ type = 'all', query = '', sortBy = 'popularity', page = 1, pageSize = DEFAULT_PAGE_SIZE, showAdult = true, moodId, signal } = {}) {
+  return fetchDiscoverTitlesPage({ type, query, sortBy, page, pageSize, showAdult, moodId, signal });
 }
 
 export async function getAllTitles({

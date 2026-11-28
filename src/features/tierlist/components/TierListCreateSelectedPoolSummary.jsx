@@ -27,12 +27,12 @@ export function TierListCreateSelectedPoolSummary({
   selectedItems,
 }) {
   return (
-    <div className="tierlist-create-summary is-visible">
+    <section className="tierlist-create-summary is-visible" aria-labelledby="tierlist-create-selection-heading">
       <div className="tierlist-create-summary-head">
-        <strong>{pick('พูลที่เลือกแล้ว', 'Selected pool')}</strong>
+        <h3 id="tierlist-create-selection-heading">{pick('รายการที่เลือก', 'Selected items')}</h3>
         <div className="tierlist-create-summary-meta">
-          <span>{pick(`${selectedItems.length} รายการพร้อมใช้`, `${selectedItems.length} items ready`)}</span>
-          <span>{pick(`${customItemsCount} รายการจากข้างนอก`, `${customItemsCount} external items`)}</span>
+          <span>{pick(`${selectedItems.length} รายการ`, `${selectedItems.length} items`)}</span>
+          {customItemsCount > 0 && <span>{pick(`เพิ่มเอง ${customItemsCount} รายการ`, `${customItemsCount} custom`)}</span>}
         </div>
       </div>
       {selectedItems.length > 0 ? (
@@ -50,7 +50,7 @@ export function TierListCreateSelectedPoolSummary({
             return (
               <article key={`selected-pool-${entry.id}`} className="tierlist-create-summary-item">
                 <div className="tierlist-create-summary-thumb">
-                  {artworkSource ? <img src={artworkSource} alt={getDisplayName(entry)} loading="lazy" /> : null}
+                  {artworkSource ? <img src={artworkSource} alt="" loading="lazy" /> : null}
                 </div>
                 <div className="tierlist-create-summary-copy">
                   <div className="tierlist-create-summary-item-tags">
@@ -73,6 +73,7 @@ export function TierListCreateSelectedPoolSummary({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  aria-label={pick(`เอา ${getDisplayName(entry)} ออก`, `Remove ${getDisplayName(entry)}`)}
                   onClick={() => onRemoveSelectedPoolItem(entry)}
                 >
                   <Trash2 size={14} /> {pick('เอาออก', 'Remove')}
@@ -83,9 +84,9 @@ export function TierListCreateSelectedPoolSummary({
         </div>
       ) : (
         <p className="tierlist-create-summary-empty">
-          {pick('พอเลือกจากในเว็บหรือเพิ่มจากไฟล์กับลิงก์ข้างนอกแล้ว รายการทั้งหมดจะมาโชว์รวมกันตรงนี้', 'Once you pick items from the site or add files and links from outside, everything will appear together here.')}
+          {pick('ยังไม่ได้เลือกรายการ', 'No items selected yet.')}
         </p>
       )}
-    </div>
+    </section>
   );
 }

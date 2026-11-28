@@ -53,16 +53,6 @@ const steps = [
       '--sort=POPULARITY_DESC',
     ],
   ],
-  [
-    'scripts/catalog/ingest-jikan.mjs',
-    [
-      '--pages=8',
-      '--perPage=25',
-      '--orderBy=start_date',
-      '--direction=desc',
-      '--excludeBoysLove=true',
-    ],
-  ],
   ['scripts/catalog/dedupe-catalog.mjs', []],
 ];
 

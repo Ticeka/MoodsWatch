@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { fetchAniListPage } from './anilist-client.mjs';
 import {
   createSyncRun,
@@ -35,10 +36,24 @@ function parseArgs(argv) {
 }
 
 function buildDate(d) {
-  if (!d?.year) return null;
-  const mm = String(d.month || 1).padStart(2, '0');
-  const dd = String(d.day || 1).padStart(2, '0');
+  if (!d?.year || !d.month || !d.day) return null;
+  const mm = String(d.month).padStart(2, '0');
+  const dd = String(d.day).padStart(2, '0');
   return `${d.year}-${mm}-${dd}`;
+}
+
+export function normalizeAniListRelease(media) {
+  return {
+    status: media.status ? mapStatus(media.status) : null,
+    release_year: media.seasonYear || media.startDate?.year || null,
+    episodes: media.episodes || null,
+    chapters: media.chapters || null,
+    volumes: media.volumes || null,
+    season: media.season || null,
+    season_year: media.seasonYear || null,
+    start_date: buildDate(media.startDate),
+    end_date: buildDate(media.endDate),
+  };
 }
 
 function buildTrailerUrl(trailer) {
@@ -56,7 +71,7 @@ function buildTrailerThumbnailUrl(trailer) {
   return null;
 }
 
-function normalizeAniListMedia(media) {
+export function normalizeAniListMedia(media) {
   const mediaType = media.type === 'ANIME' ? 'anime' : 'manga';
   const { type, subtype } = inferSubtype({
     mediaType,
@@ -66,6 +81,7 @@ function normalizeAniListMedia(media) {
   });
   const canonicalTitle = media.title.english || media.title.romaji || media.title.native || `anilist-${media.id}`;
   const slugBase = media.title.english || media.title.romaji || media.title.native || `${type}-${media.id}`;
+  const release = normalizeAniListRelease(media);
 
   return {
     canonical: {
@@ -75,11 +91,8 @@ function normalizeAniListMedia(media) {
       subtype,
       origin_country: media.countryOfOrigin || null,
       origin_language: media.countryOfOrigin === 'JP' ? 'ja' : media.countryOfOrigin === 'KR' ? 'ko' : media.countryOfOrigin === 'CN' ? 'zh' : null,
-      status: mapStatus(media.status),
-      release_year: media.seasonYear || null,
-      episodes: media.episodes || null,
-      chapters: media.chapters || null,
-      volumes: media.volumes || null,
+      ...release,
+      status: release.status || 'ongoing',
       duration_minutes: media.duration || null,
       is_adult: Boolean(media.isAdult),
       cover_image: media.coverImage?.extraLarge || media.coverImage?.large || null,
@@ -90,16 +103,12 @@ function normalizeAniListMedia(media) {
       popularity_score: media.popularity || null,
       favorites_count: media.favourites || null,
       format: media.format || null,
-      season: media.season || null,
-      season_year: media.seasonYear || null,
       hashtag: media.hashtag || null,
       trailer_url: buildTrailerUrl(media.trailer),
       trailer_site: media.trailer?.site?.toLowerCase?.() || null,
       trailer_video_id: media.trailer?.id || null,
       trailer_thumbnail_url: buildTrailerThumbnailUrl(media.trailer),
       trailer_source: media.trailer?.id ? 'anilist' : null,
-      start_date: buildDate(media.startDate),
-      end_date: buildDate(media.endDate),
       raw_payload: media,
       last_synced_at: new Date().toISOString(),
     },
@@ -181,7 +190,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

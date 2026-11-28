@@ -80,6 +80,14 @@ export function getMediaDisplayTitle(media) {
   return media?.title?.english || media?.title?.romaji || media?.title?.native || `AniList #${media?.id ?? ''}`;
 }
 
+export function normalizeAniListDate(date) {
+  const { year, month, day } = date || {};
+  if (![year, month, day].every(Number.isInteger) || year < 1000 || year > 9999) return null;
+  const iso = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const parsed = new Date(iso);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === iso ? iso : null;
+}
+
 export function normalizeMedia(media) {
   const mediaType = media.type === 'ANIME' ? 'anime' : 'manga';
   const { type, subtype } = inferSubtype({
@@ -90,6 +98,8 @@ export function normalizeMedia(media) {
   const canonicalTitle = media.title.english || media.title.romaji || media.title.native || `anilist-${media.id}`;
   const slugBase = media.title.english || media.title.romaji || media.title.native || `${type}-${media.id}`;
   const originLanguage = media.countryOfOrigin === 'JP' ? 'ja' : media.countryOfOrigin === 'KR' ? 'ko' : media.countryOfOrigin === 'CN' ? 'zh' : null;
+  const startDate = normalizeAniListDate(media.startDate);
+  const endDate = normalizeAniListDate(media.endDate);
   return {
     anilistId: String(media.id),
     displayTitle: canonicalTitle,
@@ -102,7 +112,9 @@ export function normalizeMedia(media) {
       origin_country: media.countryOfOrigin || null,
       origin_language: originLanguage,
       status: mapStatus(media.status),
-      release_year: media.seasonYear || null,
+      release_year: media.seasonYear || media.startDate?.year || null,
+      ...(startDate ? { start_date: startDate } : {}),
+      ...(endDate ? { end_date: endDate } : {}),
       episodes: media.episodes || null,
       chapters: media.chapters || null,
       volumes: media.volumes || null,

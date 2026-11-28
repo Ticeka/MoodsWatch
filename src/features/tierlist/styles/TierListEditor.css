@@ -1,0 +1,545 @@
+.tiermaker-editor {
+  gap: 1.1rem;
+  padding-bottom: 1.5rem;
+}
+
+.tiermaker-editor .tiermaker-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 1rem;
+  padding: clamp(1rem, 2.5vw, 1.75rem);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  backdrop-filter: none;
+  overflow: visible;
+}
+
+.tiermaker-editor .tiermaker-toolbar::after {
+  content: none;
+}
+
+.tiermaker-heading h1 {
+  font-size: clamp(1.7rem, 4vw, 3rem);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+
+.tiermaker-heading p,
+.tiermaker-pool-controls p {
+  margin-top: 0.4rem;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+.tiermaker-visibility {
+  margin-inline-start: 0.65rem;
+  padding-inline-start: 0.65rem;
+  border-inline-start: 1px solid var(--border-strong);
+  color: var(--text-accent);
+}
+
+.tiermaker-editor .tiermaker-toolbar-title {
+  display: grid;
+  gap: 0.32rem;
+  min-width: 0;
+  max-width: 27rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+  padding: 0.45rem 0.35rem;
+}
+
+.tiermaker-editor .tiermaker-toolbar-title input,
+.tiermaker-editor .tiermaker-toolbar-search input,
+.tiermaker-move select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.tiermaker-editor input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
+.tiermaker-editor input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+.tiermaker-editor .tiermaker-toolbar-search {
+  min-width: 0;
+  max-width: none;
+}
+
+.tiermaker-editor .tiermaker-toolbar-actions {
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
+.tiermaker-editor .btn,
+.tiermaker-tools summary {
+  min-height: 44px;
+}
+
+.tiermaker-editor .btn-primary {
+  color: var(--primary-action-text);
+  background: var(--primary-action);
+  box-shadow: none;
+}
+
+.tiermaker-editor .btn-primary:hover:not(:disabled) {
+  background: var(--primary-action-hover);
+  box-shadow: none;
+  filter: none;
+}
+
+.tiermaker-editor .btn-primary::after {
+  content: none;
+}
+
+.tiermaker-editor .tiermaker-toolbar-status {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tiermaker-editor .tiermaker-toolbar-status.is-error {
+  color: var(--text-danger);
+}
+
+.tiermaker-editor .tiermaker-toolbar-status.is-success {
+  color: var(--text-success);
+}
+
+.tiermaker-editor .tiermaker-savebar {
+  position: sticky;
+  bottom: 0.5rem;
+  z-index: 26;
+  flex-direction: row;
+  align-items: center;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xs);
+}
+
+.tiermaker-editor .tiermaker-savebar .btn {
+  width: auto;
+  flex-shrink: 0;
+}
+
+.tiermaker-tools,
+.tiermaker-row-tools {
+  position: relative;
+}
+
+.tiermaker-tools summary,
+.tiermaker-row-tools summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding-inline: 0.6rem;
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.tiermaker-tools summary::-webkit-details-marker,
+.tiermaker-row-tools summary::-webkit-details-marker {
+  display: none;
+}
+
+:is(.tiermaker-tools, .tiermaker-row-tools) summary:hover {
+  color: var(--text-accent);
+  background: var(--primary-50);
+}
+
+:is(.tiermaker-tools, .tiermaker-row-tools)[open] summary {
+  color: var(--text-accent);
+  background: var(--selection-bg);
+}
+
+.tiermaker-tool-menu {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 3px);
+  inset-inline-end: 0;
+  display: grid;
+  min-width: min(15rem, 72vw);
+  padding: 0.3rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.tiermaker-tool-menu .btn {
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.tiermaker-move {
+  position: sticky;
+  top: calc(var(--header-height, 80px) + 0.5rem);
+  z-index: 30;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 14rem) auto auto;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem;
+  border: 1px solid var(--text-accent);
+  border-radius: var(--radius-md);
+  background: var(--selection-bg);
+  box-shadow: var(--shadow-sm);
+}
+
+.tiermaker-move strong {
+  padding-inline: 0.35rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-accent);
+}
+
+.tiermaker-move select:focus-visible {
+  outline: 2px solid var(--text-accent);
+  outline-offset: 2px;
+}
+
+.tiermaker-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.tiermaker-editor :is(.tiermaker-export-board, .tiermaker-pool) {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  box-shadow: none;
+}
+
+.tiermaker-editor .tiermaker-export-head,
+.tiermaker-editor .tiermaker-pool-head {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.65rem;
+  padding: 0.8rem 1rem;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+
+.tiermaker-export-head h2,
+.tiermaker-editor .tiermaker-pool-head h2 {
+  color: var(--text-primary);
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+
+.tiermaker-pool-controls {
+  padding-inline: 0.75rem;
+}
+
+.tiermaker-editor .tiermaker-board {
+  border: 0;
+  border-top: 1px solid var(--border-default);
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.tiermaker-editor .tiermaker-row {
+  grid-template-columns: clamp(5.5rem, 12vw, 8rem) minmax(0, 1fr);
+  min-height: 0;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.tiermaker-editor .tiermaker-row:last-child {
+  border-bottom: 0;
+}
+
+.tiermaker-editor .tiermaker-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  min-height: 78px;
+  padding: 0.35rem;
+  border-inline-start: 4px solid var(--tier-row-color);
+  background: color-mix(in srgb, var(--tier-row-color) 36%, var(--bg-primary));
+}
+
+.tiermaker-editor .tiermaker-label input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.25rem;
+  color: var(--text-primary);
+  text-shadow: none;
+  font-size: clamp(0.9rem, 1.3vw, 1.2rem);
+  text-overflow: ellipsis;
+}
+
+.tiermaker-editor .tiermaker-row-handle {
+  position: static;
+  width: 26px;
+  height: 44px;
+  max-width: none;
+  grid-column: 2;
+  grid-row: 1;
+  color: var(--text-primary);
+  background: transparent;
+}
+
+.tiermaker-row-tools {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.tiermaker-row-tools summary {
+  min-width: 44px;
+  min-height: 34px;
+}
+
+.tiermaker-row-tools .tiermaker-tool-menu {
+  inset-inline: 0 auto;
+}
+
+.tiermaker-editor .tiermaker-dropzone,
+.tiermaker-editor .tiermaker-dropzone.is-empty {
+  min-width: 0;
+  min-height: 78px;
+  background: transparent;
+}
+
+.tiermaker-editor .tiermaker-row.is-drag-over .tiermaker-dropzone,
+.tiermaker-editor .tiermaker-pool.is-drag-over {
+  background: var(--selection-bg);
+}
+
+.tiermaker-editor .tierlist-empty-row {
+  color: var(--text-secondary);
+}
+
+.tiermaker-editor .tiermaker-tile {
+  position: relative;
+  border-radius: 7px;
+}
+
+.tiermaker-tile-select {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  cursor: inherit;
+}
+
+.tiermaker-tile-select:focus-visible,
+.tiermaker-tile.is-selected {
+  outline: 3px solid var(--text-accent);
+  outline-offset: 2px;
+}
+
+.tiermaker-editor .tiermaker-song-play {
+  z-index: 3;
+}
+
+.tiermaker-editor .tiermaker-pool {
+  position: relative;
+  bottom: auto;
+  padding: 0 0 0.45rem;
+  backdrop-filter: none;
+}
+
+.tiermaker-editor .tiermaker-pool-rail {
+  grid-template-columns: repeat(auto-fill, minmax(min(80px, 100%), 1fr));
+  min-height: 3rem;
+  max-height: clamp(11rem, 42vh, 26rem);
+  padding: 0.7rem 0.8rem;
+}
+
+.tiermaker-editor .tiermaker-pool .tiermaker-tile {
+  max-width: 100%;
+}
+
+.tiermaker-editor .tiermaker-song-preview {
+  margin: 0;
+  background: var(--bg-elevated);
+  backdrop-filter: none;
+}
+
+.tiermaker-presentation-controls {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.tiermaker-editor.is-presentation {
+  padding: clamp(0.75rem, 3vw, 2rem);
+  background: var(--bg-primary);
+}
+
+.tiermaker-editor.is-presentation :is(.tiermaker-song-preview, .tiermaker-row-tools, .tiermaker-row-handle) {
+  display: none;
+}
+
+@media (min-width: 960px) {
+  .tiermaker-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 0.38fr);
+  }
+
+  .tiermaker-editor .tiermaker-export-board {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .tiermaker-editor .tiermaker-pool {
+    grid-column: 2;
+  }
+
+  .tiermaker-editor .tiermaker-pool.is-pinned {
+    position: sticky;
+    top: calc(var(--header-height, 80px) + 0.5rem);
+  }
+
+  .tiermaker-editor:has(.tiermaker-move) .tiermaker-pool.is-pinned {
+    top: calc(var(--header-height, 80px) + 5.5rem);
+  }
+
+  .tiermaker-editor.is-presentation .tiermaker-export-board {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 768px) {
+  .tiermaker-editor .tiermaker-savebar {
+    bottom: calc(var(--mobile-nav-height, 58px) + 0.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tiermaker-move {
+    top: calc(var(--header-height, 60px) + 0.25rem);
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    padding: 0.4rem;
+  }
+
+  .tiermaker-move strong {
+    grid-column: 1 / -1;
+  }
+
+  .tiermaker-editor .tiermaker-pool.is-pinned {
+    position: sticky;
+    top: calc(var(--header-height, 60px) + 0.25rem);
+  }
+
+  .tiermaker-editor:has(.tiermaker-move) .tiermaker-pool.is-pinned {
+    position: relative;
+    top: auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .tiermaker-editor,
+  .tiermaker-workspace {
+    gap: 0.65rem;
+  }
+
+  .tiermaker-editor .tiermaker-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    margin-bottom: 0;
+    padding: 0.6rem 0.7rem;
+  }
+
+  .tiermaker-heading h1 {
+    font-size: clamp(1.375rem, 6vw, 1.625rem);
+  }
+
+  .tiermaker-heading p {
+    margin-top: 0.2rem;
+  }
+
+  .tiermaker-editor .tiermaker-toolbar-actions {
+    justify-content: flex-start;
+  }
+
+  .tiermaker-editor :is(.tiermaker-pool-head, .tiermaker-export-head) {
+    padding: 0.4rem 0.6rem;
+  }
+
+  .tiermaker-pool-controls {
+    padding-inline: 0.6rem;
+  }
+
+  .tiermaker-pool-controls p {
+    margin-top: 0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .tiermaker-editor .tiermaker-toolbar-search input {
+    font-size: 1rem;
+  }
+
+  .tiermaker-editor .tiermaker-pool-rail {
+    grid-template-columns: repeat(auto-fill, minmax(min(3.75rem, 100%), 1fr));
+    gap: 0.32rem;
+    max-height: min(28vh, 11rem);
+    padding: 0.4rem 0.6rem;
+  }
+
+  .tiermaker-editor .tierlist-pool-state {
+    grid-column: 1 / -1;
+    padding: 0.5rem;
+  }
+
+  .tiermaker-editor .tiermaker-savebar {
+    padding: 0.3rem 0.45rem;
+  }
+
+  .tiermaker-editor .tiermaker-tools .tiermaker-tool-menu {
+    inset-inline: auto -3.4rem;
+    min-width: min(12rem, 64vw);
+  }
+
+  .tiermaker-editor.is-presentation .tiermaker-row {
+    grid-template-columns: 5rem minmax(0, 1fr);
+  }
+}
+
+@media (pointer: coarse) {
+  .tiermaker-editor .tiermaker-tile {
+    touch-action: pan-y;
+  }
+
+  .tiermaker-editor .tiermaker-song-play {
+    min-height: 44px;
+    min-width: 44px;
+    opacity: 1;
+  }
+
+  .tiermaker-row-tools summary {
+    min-height: 44px;
+  }
+}

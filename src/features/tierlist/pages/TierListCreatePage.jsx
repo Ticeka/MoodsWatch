@@ -1,13 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
-import { Link2 } from 'lucide-react';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { getCharactersPage, getTitlesPage } from '@/features/discover/lib/recommend';
 import { getTierItemTitleFromFilename, uploadTierlistImage } from '@/features/tierlist/api';
 import {
   TierListCreateCatalogPickerSection,
-  TierListEmptyPanel,
   TierListErrorPanel,
   TierListCreateHero,
   TierListCreateModeSelector,
@@ -85,6 +83,7 @@ export function TierListCreatePage() {
   const [catalogPage, setCatalogPage] = useState(1);
   const [catalogTotalPages, setCatalogTotalPages] = useState(1);
   const [catalogTotal, setCatalogTotal] = useState(0);
+  const [catalogRetryCount, setCatalogRetryCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -111,6 +110,7 @@ export function TierListCreatePage() {
   const [textBgColor, setTextBgColor] = useState('#ffffff');
   const [textFgColor, setTextFgColor] = useState('#111111');
   const [textPreviewSrc, setTextPreviewSrc] = useState('');
+  const textInputRef = useRef(null);
   const textPreviewTimerRef = useRef(null);
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -161,10 +161,9 @@ export function TierListCreatePage() {
       return;
     }
 
-    const sectionTop = pickerSectionRef.current.getBoundingClientRect().top + window.scrollY;
-    window.scrollTo({
-      top: Math.max(0, sectionTop - 16),
-      behavior: 'smooth',
+    pickerSectionRef.current.scrollIntoView({
+      block: 'start',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     });
   };
 
@@ -206,8 +205,14 @@ export function TierListCreatePage() {
 
   // Server-side paginated fetch for all entity types (title, character, song)
   useEffect(() => {
+    const catalogEntityType = normalizeCatalogEntityType(entityType);
+    if (catalogEntityType === TEXT_ENTITY_TYPE || catalogEntityType === YOUTUBE_ENTITY_TYPE) {
+      setIsLoading(false);
+      setLoadError('');
+      return undefined;
+    }
     let cancelled = false;
-    const isCharMode = normalizeCatalogEntityType(entityType) === CHARACTER_ENTITY_TYPE;
+    const isCharMode = catalogEntityType === CHARACTER_ENTITY_TYPE;
     const fetchFn = isCharMode ? getCharactersPage : getTitlesPage;
     const requestParams = {
       type: typeFilter === 'all' ? undefined : typeFilter,
@@ -275,17 +280,21 @@ export function TierListCreatePage() {
             });
 
           catalogRequestCacheRef.current.set(nextRequestKey, prefetchPromise);
+          prefetchPromise.catch(() => {});
         }
       }
     }).catch((error) => {
       if (cancelled) return;
-      setLoadError(error?.message || pick('โหลดแคตตาล็อกสำหรับสร้างเทมเพลตไม่สำเร็จ', 'Failed to load the catalog for template creation'));
+      if (!cachedResponse) {
+        console.error('Unable to load the tier list catalog', error);
+        setLoadError(pick('โหลดรายการไม่สำเร็จ ลองอีกครั้ง หรือเลือกแหล่งรายการอื่นได้', 'Couldn’t load items. Try again or choose a different source.'));
+      }
       setIsLoading(false);
     }).finally(() => {
       catalogRequestCacheRef.current.delete(requestKey);
     });
     return () => { cancelled = true; };
-  }, [entityType, typeFilter, debouncedQuery, sortBy, catalogPage, showAdult, pick]);
+  }, [entityType, typeFilter, debouncedQuery, sortBy, catalogPage, showAdult, pick, catalogRetryCount]);
 
   useEffect(() => {
     if (previousCatalogPageRef.current !== catalogPage) {
@@ -334,6 +343,7 @@ export function TierListCreatePage() {
   const isSongMode = isThemeSongMode || isYoutubeMode;
   // Derived above together with the other create-page mode flags.
   const modeSummary = useMemo(() => getEntityModeSummary(entityType, pick), [entityType, pick]);
+  const isBusy = isSaving || isUploadingCover || isUploadingPoolItems || isSubmittingCustomVideo;
 
   const catalogEntries = useMemo(() => pagedEntries, [pagedEntries]);
 
@@ -604,6 +614,9 @@ export function TierListCreatePage() {
       return next;
     });
     setTextDraft('');
+    clearTimeout(textPreviewTimerRef.current);
+    setTextPreviewSrc('');
+    textInputRef.current?.focus({ preventScroll: true });
     toast.success(pick('เพิ่มการ์ดข้อความเข้า pool แล้ว', 'Added text card to the pool'));
   };
 
@@ -760,9 +773,11 @@ export function TierListCreatePage() {
 
   const handleModeEntityTypeChange = (nextValue) => {
     const nextType = normalizeCatalogEntityType(nextValue);
+    if (nextType === entityType) return;
     setEntityType(nextType);
     setSelectedIds(new Set());
     setSelectedEntityCache(new Map());
+    setCustomItems([]);
     setBrowsingTitle(null);
     setCategory(
       nextType === CHARACTER_ENTITY_TYPE
@@ -774,26 +789,6 @@ export function TierListCreatePage() {
             : 'anime'
     );
     resetCreateFilters();
-  };
-
-  const handleCatalogEntityTypeChange = (nextValue) => {
-    const nextType = normalizeCatalogEntityType(nextValue);
-    setEntityType(nextType);
-    setSelectedIds(new Set());
-    setSelectedEntityCache(new Map());
-    setBrowsingTitle(null);
-    setCategory(
-      nextType === CHARACTER_ENTITY_TYPE
-        ? 'characters'
-        : nextType === THEME_SONG_ENTITY_TYPE
-          ? 'songs'
-          : nextType === YOUTUBE_ENTITY_TYPE
-            ? 'youtube'
-            : 'anime'
-    );
-    setTypeFilter('all');
-    setTitleQuery('');
-    setCatalogPage(1);
   };
 
   const handleTypeFilterChange = (nextValue) => {
@@ -827,6 +822,7 @@ export function TierListCreatePage() {
   const handleClearSelectedItems = () => {
     setSelectedIds(new Set());
     setSelectedEntityCache(new Map());
+    setCustomItems([]);
   };
 
   const handleNextCatalogPage = () => {
@@ -869,35 +865,19 @@ export function TierListCreatePage() {
     }
   };
 
-  if (loadError && !isLoading) {
-    return (
-      <div className="tierlist-page">
-        <section className="container tierlist-section">
-          <TierListErrorPanel
-            message={loadError}
-            onRetry={() => window.location.reload()}
-            backLabel={pick('กลับไปหน้ารวม', 'Back to Browse')}
-            backTo="/tierlist"
-          />
-        </section>
-      </div>
-    );
-  }
-
-  const textPreviewPx = 338;
-
   return (
-    <div className="tierlist-page">
+    <div className="tierlist-page tierlist-create-workspace">
       <TierListCreateHero
-        isSongMode={isSongMode}
         minimumRequired={minimumRequired}
-        modeSummary={modeSummary}
         pick={pick}
         selectedItemsCount={selectedItems.length}
       />
 
       <TierListCreateModeSelector
         entityType={entityType}
+        hasSelection={selectedItems.length > 0}
+        isBusy={isBusy}
+        modeSummary={modeSummary}
         onSelectEntityType={handleModeEntityTypeChange}
         pick={pick}
       />
@@ -915,12 +895,11 @@ export function TierListCreatePage() {
         draftCoverImageOffsetY={draftCoverImageOffsetY}
         draftCoverPreviewStyle={draftCoverPreviewStyle}
         draftCoverStageCropRect={draftCoverStageCropRect}
-        entityType={entityType}
         hasPendingCoverFrameChanges={hasPendingCoverFrameChanges}
         isAudienceSwitching={isAudienceSwitching}
         isCharacterMode={isCharacterMode}
         isCoverEditorOpen={isCoverEditorOpen}
-        isLoading={isLoading}
+        isSignedIn={Boolean(user?.id)}
         isSaving={isSaving}
         isSongMode={isSongMode}
         isTextMode={isTextMode}
@@ -930,7 +909,6 @@ export function TierListCreatePage() {
         isUploadingPoolItems={isUploadingPoolItems}
         minimumRequired={minimumRequired}
         onCustomVideoDraftChange={handleCustomVideoDraftChange}
-        onCatalogEntityTypeChange={handleCatalogEntityTypeChange}
         onCategoryChange={setCategory}
         onCloseCoverEditor={closeCoverEditor}
         onCreateCustomVideo={handlePreviewCustomVideo}
@@ -960,175 +938,169 @@ export function TierListCreatePage() {
         showAdult={showAdult}
         templateDesc={templateDesc}
         templateName={templateName}
-      />
+      >
 
-      {/* Song picker (song mode only) */}
-      {isThemeSongMode ? (
-        <TierListCreateSongPickerSection
-          browsingTitle={browsingTitle}
-          catalogPage={catalogPage}
-          catalogTotalPages={catalogTotalPages}
-          currentBrowseSongs={currentBrowseSongs}
-          filteredBrowseSongs={filteredBrowseSongs}
-          filteredForSongBrowse={filteredForSongBrowse}
-          groupedFilteredBrowseSongs={groupedFilteredBrowseSongs}
-          groupedFilteredForSongBrowse={groupedFilteredForSongBrowse}
-          isLoading={isLoading}
-          isSongsLoading={isSongsLoading}
-          onBackToTitles={handleBackToSongTitles}
-          onClearSongQuery={handleClearSongQuery}
-          onClearTitleQuery={handleClearTitleQuery}
-          onDeselectAllCurrentSongs={handleDeselectAllCurrentBrowseSongs}
-          onNextPage={handleNextCatalogPage}
-          onOpenTitle={setBrowsingTitle}
-          onPreviousPage={handlePreviousCatalogPage}
-          onSelectAllCurrentSongs={handleSelectAllCurrentBrowseSongs}
-          onSongQueryChange={setSongQuery}
-          onSortByChange={handleSortByChange}
-          onTitleQueryChange={setTitleQuery}
-          onToggleSong={toggleTitle}
-          onTypeFilterChange={handleTypeFilterChange}
-          pick={pick}
-          preloadSongsForTitle={preloadSongsForTitle}
-          sectionRef={pickerSectionRef}
-          selectedIds={selectedIds}
-          songEntityCache={songEntityCache}
-          songQuery={songQuery}
-          sortBy={sortBy}
-          titleQuery={titleQuery}
-          typeFilter={typeFilter}
-        />
-      ) : isYoutubeMode ? (
-        <section className="container tierlist-section" ref={pickerSectionRef}>
-          <TierListEmptyPanel
-            icon={<Link2 size={28} />}
-            title={pick('โหมด YouTube พร้อมแล้ว', 'YouTube mode is ready')}
-            message={pick('เพิ่มลิงก์ YouTube จากแผงด้านบนได้เลย รายการที่เพิ่มจะเข้า pool ทันที แล้วค่อยกด Create & Play เมื่อครบตามที่ต้องการ', 'Add YouTube links from the panel above. Each link goes straight into the pool, then hit Create & Play when you have enough items.')}
+        {!isTextMode && !isYoutubeMode && loadError && !isLoading ? (
+          <TierListErrorPanel message={loadError} onRetry={() => setCatalogRetryCount((count) => count + 1)} />
+        ) : isThemeSongMode ? (
+          <TierListCreateSongPickerSection
+            browsingTitle={browsingTitle}
+            catalogPage={catalogPage}
+            catalogTotalPages={catalogTotalPages}
+            currentBrowseSongs={currentBrowseSongs}
+            filteredBrowseSongs={filteredBrowseSongs}
+            filteredForSongBrowse={filteredForSongBrowse}
+            groupedFilteredBrowseSongs={groupedFilteredBrowseSongs}
+            groupedFilteredForSongBrowse={groupedFilteredForSongBrowse}
+            isLoading={isLoading}
+            isSongsLoading={isSongsLoading}
+            onBackToTitles={handleBackToSongTitles}
+            onClearSongQuery={handleClearSongQuery}
+            onClearTitleQuery={handleClearTitleQuery}
+            onDeselectAllCurrentSongs={handleDeselectAllCurrentBrowseSongs}
+            onNextPage={handleNextCatalogPage}
+            onOpenTitle={setBrowsingTitle}
+            onPreviousPage={handlePreviousCatalogPage}
+            onSelectAllCurrentSongs={handleSelectAllCurrentBrowseSongs}
+            onSongQueryChange={setSongQuery}
+            onSortByChange={handleSortByChange}
+            onTitleQueryChange={setTitleQuery}
+            onToggleSong={toggleTitle}
+            onTypeFilterChange={handleTypeFilterChange}
+            pick={pick}
+            preloadSongsForTitle={preloadSongsForTitle}
+            sectionRef={pickerSectionRef}
+            selectedIds={selectedIds}
+            songEntityCache={songEntityCache}
+            songQuery={songQuery}
+            sortBy={sortBy}
+            titleQuery={titleQuery}
+            typeFilter={typeFilter}
           />
-        </section>
-      ) : isTextMode ? (
-        <section className="container tierlist-section" ref={pickerSectionRef}>
-          <div className="tierlist-text-builder">
-              {/* Left — preview */}
-              <div className="tierlist-text-builder-preview">
-                <span className="tierlist-text-tile-preview-label">
-                  {pick('ตัวอย่างขนาดจริง', 'Actual size preview')}
-                </span>
-                {textPreviewSrc ? (
-                  <img
-                    src={textPreviewSrc}
-                    alt="preview"
-                    style={{ width: textPreviewPx, height: textPreviewPx }}
-                    className="tierlist-text-tile-preview-img"
-                  />
-                ) : (
-                  <div
-                    className="tierlist-text-builder-placeholder"
-                    style={{ width: textPreviewPx, height: textPreviewPx }}
-                  >
-                    {pick('พรีวิวจะแสดงที่นี่', 'Preview appears here')}
+        ) : isYoutubeMode ? null : isTextMode ? (
+          <section className="tierlist-create-picker" ref={pickerSectionRef} aria-labelledby="tierlist-text-builder-heading">
+            <div className="tierlist-text-builder">
+                <div className="tierlist-text-builder-preview">
+                  <span className="tierlist-text-tile-preview-label">
+                    {pick('ตัวอย่างการ์ด', 'Card preview')}
+                  </span>
+                  {textPreviewSrc ? (
+                    <img
+                      src={textPreviewSrc}
+                      alt={pick('ตัวอย่างการ์ดข้อความ', 'Text card preview')}
+                      className="tierlist-text-tile-preview-img"
+                    />
+                  ) : (
+                    <div
+                      className="tierlist-text-builder-placeholder"
+                    >
+                      {pick('พรีวิวจะแสดงที่นี่', 'Preview appears here')}
+                    </div>
+                  )}
+                </div>
+                <div className="tierlist-text-builder-form">
+                  <div className="tierlist-create-external-head">
+                    <h3 id="tierlist-text-builder-heading">{pick('เพิ่มการ์ดข้อความ', 'Add a text card')}</h3>
                   </div>
-                )}
-              </div>
-              {/* Right — input + color + button */}
-              <div className="tierlist-text-builder-form">
-                <div className="tierlist-create-external-head">
-                  <strong>{pick('เพิ่มการ์ดข้อความ', 'Add Text Card')}</strong>
-                </div>
-                <label className="tierlist-field">
-                  <span>{pick('ข้อความ', 'Text')}</span>
-                  <textarea
-                    value={textDraft}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setTextDraft(val);
-                      clearTimeout(textPreviewTimerRef.current);
-                      textPreviewTimerRef.current = setTimeout(() => {
-                        setTextPreviewSrc(val.trim() ? generateTextTileImage(val.trim(), { bgColor: textBgColor, fgColor: textFgColor }) : '');
-                      }, 300);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleAddTextItem();
-                    }}
-                    placeholder={pick('พิมพ์ข้อความที่ต้องการ...', 'Type your text here...')}
-                    rows={4}
-                    className="tierlist-text-tile-input"
-                  />
-                </label>
-                <div className="tierlist-text-color-row">
-                  <label className="tierlist-text-color-field">
-                    <span>{pick('พื้นหลัง', 'Background')}</span>
-                    <input
-                      type="color"
-                      value={textBgColor}
+                  <label className="tierlist-field">
+                    <span>{pick('ข้อความ', 'Text')}</span>
+                    <textarea
+                      value={textDraft}
+                      ref={textInputRef}
                       onChange={(e) => {
-                        setTextBgColor(e.target.value);
+                        const val = e.target.value;
+                        setTextDraft(val);
                         clearTimeout(textPreviewTimerRef.current);
                         textPreviewTimerRef.current = setTimeout(() => {
-                          if (textDraft.trim()) setTextPreviewSrc(generateTextTileImage(textDraft.trim(), { bgColor: e.target.value, fgColor: textFgColor }));
-                        }, 100);
+                          setTextPreviewSrc(val.trim() ? generateTextTileImage(val.trim(), { bgColor: textBgColor, fgColor: textFgColor }) : '');
+                        }, 300);
                       }}
-                      className="tierlist-text-color-input"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && textDraft.trim() && !isBusy) {
+                          e.preventDefault();
+                          handleAddTextItem();
+                        }
+                      }}
+                      placeholder={pick('พิมพ์ข้อความ', 'Type a label')}
+                      rows={4}
+                      className="tierlist-text-tile-input"
                     />
                   </label>
-                  <label className="tierlist-text-color-field">
-                    <span>{pick('ตัวอักษร', 'Text color')}</span>
-                    <input
-                      type="color"
-                      value={textFgColor}
-                      onChange={(e) => {
-                        setTextFgColor(e.target.value);
-                        clearTimeout(textPreviewTimerRef.current);
-                        textPreviewTimerRef.current = setTimeout(() => {
-                          if (textDraft.trim()) setTextPreviewSrc(generateTextTileImage(textDraft.trim(), { bgColor: textBgColor, fgColor: e.target.value }));
-                        }, 100);
-                      }}
-                      className="tierlist-text-color-input"
-                    />
-                  </label>
+                  <div className="tierlist-text-color-row">
+                    <label className="tierlist-text-color-field">
+                      <span>{pick('พื้นหลัง', 'Background')}</span>
+                      <input
+                        type="color"
+                        value={textBgColor}
+                        onChange={(e) => {
+                          setTextBgColor(e.target.value);
+                          clearTimeout(textPreviewTimerRef.current);
+                          textPreviewTimerRef.current = setTimeout(() => {
+                            if (textDraft.trim()) setTextPreviewSrc(generateTextTileImage(textDraft.trim(), { bgColor: e.target.value, fgColor: textFgColor }));
+                          }, 100);
+                        }}
+                        className="tierlist-text-color-input"
+                      />
+                    </label>
+                    <label className="tierlist-text-color-field">
+                      <span>{pick('ตัวอักษร', 'Text color')}</span>
+                      <input
+                        type="color"
+                        value={textFgColor}
+                        onChange={(e) => {
+                          setTextFgColor(e.target.value);
+                          clearTimeout(textPreviewTimerRef.current);
+                          textPreviewTimerRef.current = setTimeout(() => {
+                            if (textDraft.trim()) setTextPreviewSrc(generateTextTileImage(textDraft.trim(), { bgColor: textBgColor, fgColor: e.target.value }));
+                          }, 100);
+                        }}
+                        className="tierlist-text-color-input"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleAddTextItem}
+                    disabled={!textDraft.trim() || isBusy}
+                  >
+                    {pick('เพิ่มการ์ด', 'Add card')}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={handleAddTextItem}
-                  disabled={!textDraft.trim()}
-                >
-                  {pick('เพิ่มเข้า pool', 'Add to pool')}
-                </button>
               </div>
-            </div>
-        </section>
-      ) : (
-        /* Normal title/character picker */
-        <TierListCreateCatalogPickerSection
-          catalogPage={catalogPage}
-          catalogTotal={catalogTotal}
-          catalogTotalPages={catalogTotalPages}
-          filtered={filtered}
-          groupedFiltered={groupedFiltered}
-          hasActiveFilters={hasActiveFilters}
-          isCharacterMode={isCharacterMode}
-          isLoading={isLoading}
-          onClearSelection={handleClearSelectedItems}
-          onClearTitleQuery={handleClearTitleQuery}
-          onNextPage={handleNextCatalogPage}
-          onPreviousPage={handlePreviousCatalogPage}
-          onResetFilters={resetCreateFilters}
-          onSelectAllFiltered={handleSelectAllFiltered}
-          onSortByChange={handleSortByChange}
-          onStatusFilterChange={setStatusFilter}
-          onTitleQueryChange={setTitleQuery}
-          onToggleTitle={toggleTitle}
-          onTypeFilterChange={handleTypeFilterChange}
-          pick={pick}
-          sectionRef={pickerSectionRef}
-          selectedIds={selectedIds}
-          sortBy={sortBy}
-          statusFilter={statusFilter}
-          titleQuery={titleQuery}
-          typeFilter={typeFilter}
-        />
-      )}
+          </section>
+        ) : (
+          /* Normal title/character picker */
+          <TierListCreateCatalogPickerSection
+            catalogPage={catalogPage}
+            catalogTotal={catalogTotal}
+            catalogTotalPages={catalogTotalPages}
+            filtered={filtered}
+            groupedFiltered={groupedFiltered}
+            hasActiveFilters={hasActiveFilters}
+            isCharacterMode={isCharacterMode}
+            isLoading={isLoading}
+            onClearSelection={handleClearSelectedItems}
+            onClearTitleQuery={handleClearTitleQuery}
+            onNextPage={handleNextCatalogPage}
+            onPreviousPage={handlePreviousCatalogPage}
+            onResetFilters={resetCreateFilters}
+            onSelectAllFiltered={handleSelectAllFiltered}
+            onSortByChange={handleSortByChange}
+            onStatusFilterChange={setStatusFilter}
+            onTitleQueryChange={setTitleQuery}
+            onToggleTitle={toggleTitle}
+            onTypeFilterChange={handleTypeFilterChange}
+            pick={pick}
+            sectionRef={pickerSectionRef}
+            selectedIds={selectedIds}
+            sortBy={sortBy}
+            statusFilter={statusFilter}
+            titleQuery={titleQuery}
+            typeFilter={typeFilter}
+          />
+        )}
+      </TierListCreateToolbar>
     </div>
   );
 }

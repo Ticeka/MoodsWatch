@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, Compass, Crown, Loader2, Medal, Sparkles } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowRight, ChevronLeft, Compass, Layers, Loader2, Sparkles, Users } from 'lucide-react';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { getTitlesByIds } from '@/features/discover/lib/recommend';
 import { TierListArtworkImage as ArtworkImage, TierListCommunityCard, TierListEmptyPanel, TierListErrorPanel } from '@/features/tierlist/components';
@@ -11,7 +11,6 @@ import { buildEntityMaps, fetchCharacterEntitiesByIds, fetchThemeSongEntitiesByI
 import { buildRemixedTierList, getCurrentUsername, hasMeaningfulTierRanking, hasVisibleTierListTitles, sortListsByRecentAndPopularity } from '@/features/tierlist/lib/tierlistPageUtils';
 import { getTemplatePreviewArtworkSource, getTemplatePreviewMediaStyle, normalizeTemplatePreviewFit } from '@/features/tierlist/lib/tierlistPreviewUtils';
 import { Button } from '@/shared/components/ui/Button';
-import { PlayModeModal } from '@/shared/components/ui/PlayModeModal';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { CHARACTER_ENTITY_TYPE, THEME_SONG_ENTITY_TYPE, normalizeCatalogEntityType } from '@/shared/lib/catalogEntities';
@@ -30,7 +29,6 @@ export function TierListTemplatePage() {
   const [isTemplateLoading, setIsTemplateLoading] = useState(true);
   const [isPreviewLoading, setIsPreviewLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [showModeModal, setShowModeModal] = useState(false);
 
   useEffect(() => {
     if (isAuthLoading) return;
@@ -216,37 +214,31 @@ export function TierListTemplatePage() {
     .map((id) => titleById.get(Number(id)))
     .filter(Boolean);
   const heroCoverArtwork = getTemplatePreviewArtworkSource(template, previewTitles[0]);
-  const previewPodium = previewTitles.slice(0, 3);
-
-  const heroCover = heroCoverArtwork || previewTitles[0]?.cover || '';
-
   return (
-    <div className="tierlist-page">
-
-      <PlayModeModal
-        isOpen={showModeModal}
-        onClose={() => setShowModeModal(false)}
-        onSolo={handlePlay}
-        onMulti={() => { setShowModeModal(false); navigate('/party'); }}
-        title={template.title}
-        cover={heroCover}
-        multiLabel="Play with Friends"
-        multiHint="Create a party room and rank together"
-      />
-
-      <section className="container tierlist-hero tierlist-create-hero tierlist-create-rail">
-        <div className="tierlist-create-hero">
-          <span className="tierlist-kicker"><Sparkles size={14} /> {pick('รายละเอียดเทมเพลต', 'Template Detail')}</span>
+    <div className="tierlist-page tierlist-template-page">
+      <div className="container tierlist-play-topbar">
+        <Link className="btn btn-ghost btn-sm" to="/tierlist">
+          <ChevronLeft size={16} aria-hidden="true" /> {pick('เทียร์ลิสต์ทั้งหมด', 'All tier lists')}
+        </Link>
+      </div>
+      <section className="container tierlist-template-intro">
+        <div className="tierlist-template-intro-copy">
           <h1>{template.title}</h1>
-          <p>{template.description || pick('ยังไม่มีคำอธิบาย', 'No description yet.')}</p>
+          {template.description && <p>{template.description}</p>}
+          <ul className="tierlist-template-metadata">
+            <li>{pick(`${template.titleIds.length} รายการ`, `${template.titleIds.length} items`)}</li>
+            <li>{pick(`เล่น ${template.plays || 0} ครั้ง`, `${template.plays || 0} plays`)}</li>
+          </ul>
           <div className="tierlist-hero-actions">
-            <button className="btn btn-ghost" onClick={() => navigate('/tierlist')}>{pick('กลับไปหน้ารวม', 'Back to Browse')}</button>
-            <Button variant="primary" iconRight={<ArrowRight size={14} />} onClick={() => setShowModeModal(true)}>
+            <Button variant="primary" iconRight={<ArrowRight size={16} />} onClick={handlePlay}>
               {pick('เล่นเทมเพลตนี้', 'Play This Template')}
             </Button>
+            <Link className="btn btn-outline btn-md" to="/party">
+              <Users size={16} aria-hidden="true" /> {pick('เล่นกับเพื่อน', 'Play with friends')}
+            </Link>
           </div>
         </div>
-        <div className="tierlist-hero-panel glass-heavy">
+        <div className="tierlist-template-art">
           {heroCoverArtwork ? (
             <div
               className={`tierlist-hero-cover${normalizeTemplatePreviewFit(template.previewArtworkFit) === 'contain' ? ' is-contain' : ''}`}
@@ -254,47 +246,19 @@ export function TierListTemplatePage() {
             >
               <img
                 src={heroCoverArtwork}
-                alt={template.title}
-                loading="lazy"
+                alt=""
                 decoding="async"
                 draggable={false}
               />
             </div>
-          ) : null}
-          <div className="tierlist-stat"><strong>{template.titleIds.length}</strong><span>{pick('เรื่อง', 'Titles')}</span></div>
-          <div className="tierlist-stat"><strong>{template.plays || 0}</strong><span>{pick('ครั้งที่เล่น', 'Plays')}</span></div>
-          <div className="tierlist-stat"><strong>{relatedPublicLists.length}</strong><span>{pick('รีมิกซ์สาธารณะ', 'Public remixes')}</span></div>
+          ) : <Layers size={52} strokeWidth={1.2} aria-hidden="true" />}
         </div>
       </section>
 
       <section className="container tierlist-section">
         <div className="tierlist-section-head">
-          <h2>{pick('ตัวอย่างเรื่อง', 'Preview Titles')}</h2>
+          <h2>{pick('ตัวอย่างรายการในเทมเพลต', 'Items in this template')}</h2>
         </div>
-        {previewPodium.length > 0 ? (
-          <div className="tierlist-podium-grid tierlist-preview-podium">
-            {previewPodium.map((entry, index) => (
-              <article
-                key={`preview-podium-${entry.id}`}
-                className={`tierlist-podium-card${index === 0 ? ' tierlist-podium-card-winner' : ''} glass-heavy`}
-              >
-                <div className="tierlist-podium-cover">
-                  <ArtworkImage entity={entry} alt={getDisplayName(entry)} loading="lazy" />
-                </div>
-                <span className="tierlist-podium-rank">
-                  {index === 0 ? (
-                    <Crown size={20} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'text-bottom' }} />
-                  ) : (
-                    <Medal size={18} style={{ display: 'inline', marginRight: '4px', verticalAlign: 'text-bottom' }} />
-                  )}
-                  #{index + 1}
-                </span>
-                <strong>{getDisplayName(entry)}</strong>
-                <small>{getMetaLine(entry) || pick('ตัวอย่างจากเทมเพลตนี้', 'Example from this template')}</small>
-              </article>
-            ))}
-          </div>
-        ) : null}
         <div className="tierlist-preview-gallery">
           {isPreviewLoading ? (
             <TierListEmptyPanel
@@ -316,7 +280,7 @@ export function TierListTemplatePage() {
                 </div>
                 <div className="tierlist-preview-caption">
                   <h3>{getDisplayName(title)}</h3>
-                  <p>{getMetaLine(title)}</p>
+                  {getMetaLine(title) && <p>{getMetaLine(title)}</p>}
                 </div>
               </article>
             ))

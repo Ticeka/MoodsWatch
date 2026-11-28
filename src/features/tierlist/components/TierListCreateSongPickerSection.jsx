@@ -51,13 +51,12 @@ function TierListCreateSongDrilldown({
           >
             <ChevronLeft size={14} /> {pick('กลับเลือกเรื่อง', 'Back to titles')}
           </button>
-          <h2>
+          <h3 id="tierlist-create-song-picker-heading">
             {getCatalogEntityName(browsingTitle)}
             <span className="tierlist-count">
-              &nbsp;•&nbsp;
               {selectedSongCount}/{currentBrowseSongs.length} {pick('เพลงที่เลือก', 'songs selected')}
             </span>
-          </h2>
+          </h3>
         </div>
         <div className="tierlist-picker-actions">
           <button
@@ -86,11 +85,11 @@ function TierListCreateSongDrilldown({
               className="tierlist-picker-search"
               value={songQuery}
               onChange={(event) => onSongQueryChange(event.target.value)}
-              placeholder={pick('ค้นหาเพลง ศิลปิน หรือ OP/ED...', 'Search by song, artist, or OP/ED...')}
-              aria-label={pick('ค้นหาเพลง', 'Search songs')}
+              placeholder={pick('เพลงหรือศิลปิน', 'Song or artist')}
+              aria-label={pick('ค้นหาเพลง ศิลปิน หรือ OP/ED', 'Search song, artist, or OP/ED')}
             />
             {songQuery ? (
-              <button type="button" className="tierlist-picker-search-clear" onClick={onClearSongQuery}>
+              <button type="button" className="tierlist-picker-search-clear" onClick={onClearSongQuery} aria-label={pick('ล้างคำค้นหา', 'Clear search')}>
                 <X size={14} />
               </button>
             ) : null}
@@ -108,18 +107,17 @@ function TierListCreateSongDrilldown({
       ) : filteredBrowseSongs.length === 0 ? (
         <TierListEmptyPanel
           icon={<Music size={24} />}
-          title={pick('ไม่พบเพลงสำหรับเรื่องนี้', 'No songs found for this title')}
-          message={pick('เรื่องนี้ยังไม่มีข้อมูลเพลงในระบบ', 'This title has no song data in the database.')}
+          title={pick('ไม่พบเพลง', 'No songs found')}
+          message={songQuery ? pick('ลองเปลี่ยนหรือล้างคำค้นหา', 'Try another search or clear the current one.') : pick('ยังไม่มีเพลงให้เลือกสำหรับเรื่องนี้', 'There are no songs to select for this title yet.')}
+          action={songQuery && <Button variant="outline" onClick={onClearSongQuery}>{pick('ล้างคำค้นหา', 'Clear search')}</Button>}
         />
       ) : (
         <div className="tierlist-adult-split-wrap">
-          {getAudienceGroups(pick).map((group) => (
+          {getAudienceGroups(pick).filter((group) => groupedFilteredBrowseSongs[group.key].length > 0).map((group) => (
             <section key={group.key} className="tierlist-adult-split-block">
-              <h3>{group.label} <span>{groupedFilteredBrowseSongs[group.key].length}</span></h3>
+              {group.key === 'adult' && <h4>{group.label}</h4>}
               <div className="tierlist-song-picker-list">
-                {groupedFilteredBrowseSongs[group.key].length === 0 ? (
-                  <p className="tierlist-pool-state">{pick('ไม่มีรายการฝั่งนี้', 'No items in this side')}</p>
-                ) : groupedFilteredBrowseSongs[group.key].map((song) => {
+                {groupedFilteredBrowseSongs[group.key].map((song) => {
                   const selected = selectedIds.has(song.id);
                   return (
                     <button
@@ -176,17 +174,17 @@ function TierListCreateSongTitleBrowser({
   return (
     <>
       <div className="tierlist-section-head">
-        <h2>
+        <h3 id="tierlist-create-song-picker-heading">
           {pick('เลือกเรื่องที่ต้องการเพลง', 'Pick a title to browse songs')}
           {selectedIds.size > 0 ? (
-            <span className="tierlist-count">&nbsp;• {selectedIds.size} {pick('เพลงที่เลือกแล้ว', 'songs selected')}</span>
+            <span className="tierlist-count">{selectedIds.size} {pick('เพลงที่เลือกแล้ว', 'songs selected')}</span>
           ) : null}
-        </h2>
+        </h3>
       </div>
 
       <div className="tierlist-picker-filterbar">
         <div className="tierlist-picker-filterbar-top">
-          <div className="tierlist-picker-type-pills" role="toolbar">
+          <div className="tierlist-picker-type-pills" role="group" aria-label={pick('กรองตามประเภท', 'Filter by type')}>
             {['all', 'anime', 'manga', 'manhwa'].map((type) => (
               <button
                 key={type}
@@ -214,10 +212,11 @@ function TierListCreateSongTitleBrowser({
               className="tierlist-picker-search"
               value={titleQuery}
               onChange={(event) => onTitleQueryChange(event.target.value)}
-              placeholder={pick('ค้นหาชื่อเรื่อง...', 'Search titles...')}
+              placeholder={pick('ค้นหาเรื่อง', 'Search titles')}
+              aria-label={pick('ค้นหาเรื่อง', 'Search titles')}
             />
             {titleQuery ? (
-              <button type="button" className="tierlist-picker-search-clear" onClick={onClearTitleQuery}>
+              <button type="button" className="tierlist-picker-search-clear" onClick={onClearTitleQuery} aria-label={pick('ล้างคำค้นหา', 'Clear search')}>
                 <X size={14} />
               </button>
             ) : null}
@@ -241,9 +240,8 @@ function TierListCreateSongTitleBrowser({
       ) : (
         <>
           <div className="tierlist-adult-split-wrap">
-            {getAudienceGroups(pick).map((group) => (
+            {getAudienceGroups(pick).filter((group) => groupedFilteredForSongBrowse[group.key].length > 0).map((group) => (
               <section key={group.key} className="tierlist-adult-split-block">
-                <h3>{group.label} <span>{groupedFilteredForSongBrowse[group.key].length}</span></h3>
                 <div className="tierlist-picker-grid">
                   {groupedFilteredForSongBrowse[group.key].map((title) => {
                     const titleSongs = songEntityCache.get(Number(title.id)) || [];
@@ -348,7 +346,7 @@ export function TierListCreateSongPickerSection({
   typeFilter,
 }) {
   return (
-    <section ref={sectionRef} className="container tierlist-section tierlist-create-rail">
+    <section ref={sectionRef} className="tierlist-create-picker" aria-labelledby="tierlist-create-song-picker-heading">
       {browsingTitle ? (
         <TierListCreateSongDrilldown
           browsingTitle={browsingTitle}

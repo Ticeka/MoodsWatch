@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { useHiddenTitles } from '@/features/profile/hooks/useHiddenTitles';
@@ -9,6 +10,8 @@ import { useWatchlist } from '@/features/watchlist/contexts/WatchlistContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { BRAND_NAME } from '@/shared/config/brand';
+import { SortSelect } from '@/shared/components/ui/SortSelect';
+import { TITLE_SORT_OPTIONS } from '@/shared/lib/titleSorting';
 import {
   buildRecommendationState,
   filterHiddenTitles,
@@ -93,6 +96,8 @@ export function Discover() {
   });
 
   const [hideSeen, setHideSeen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const filtersPanelId = useId();
   const [searchAutocompleteOpen, setSearchAutocompleteOpen] = useState(false);
   const [highlightedSuggestionIndex, setHighlightedSuggestionIndex] = useState(-1);
   const [showSearchWorkbench, setShowSearchWorkbench] = useState(false);
@@ -171,25 +176,28 @@ export function Discover() {
   const filteredTitles = useMemo(() => (
     filterSeenTitles(
       filterTitlesByRecommendationPreferences(
-        filterHiddenTitles(prioritizeUnseenTitles(titlesState.items, recommendationState), recommendationState),
+        filterHiddenTitles(
+          sortBy === 'popularity' ? prioritizeUnseenTitles(titlesState.items, recommendationState) : titlesState.items,
+          recommendationState,
+        ),
         recommendationState
       ),
       recommendationState,
       hideSeen
     )
-  ), [titlesState.items, recommendationState, hideSeen]);
+  ), [titlesState.items, recommendationState, hideSeen, sortBy]);
 
   const searchIntent = useMemo(() => getSearchIntent(query), [query]);
 
   const rankedTitles = useMemo(() => {
-    if (query.trim().length < 2) return filteredTitles;
+    if (query.trim().length < 2 || sortBy !== 'popularity') return filteredTitles;
     return sortBySearchRelevance(
       filteredTitles,
       query,
       (title) => buildTitleSearchCandidates(title, searchIntent),
       (left, right) => Number(right.popularity || 0) - Number(left.popularity || 0),
     );
-  }, [filteredTitles, query, searchIntent]);
+  }, [filteredTitles, query, searchIntent, sortBy]);
 
   const normalizedQuery = query.trim();
   const hasAnyQuery = normalizedQuery.length > 0;
@@ -227,6 +235,7 @@ export function Discover() {
       || hasAnyLoading
       || !hasCommittedQuery
       || visibleTitleCount > 0
+      || error.titles
       || noResultsEverywhere
     ) return null;
     const lanes = [];
@@ -234,7 +243,7 @@ export function Discover() {
     if (profiles.length > 0) lanes.push(t('discover.scopePeople'));
     if (tierlists.length > 0) lanes.push(t('discover.scopeTierlists'));
     return lanes.length > 0 ? lanes.join(', ') : null;
-  }, [hasAnyLoading, hasCommittedQuery, noResultsEverywhere, posts.length, profiles.length, scope, t, tierlists.length, visibleTitleCount]);
+  }, [error.titles, hasAnyLoading, hasCommittedQuery, noResultsEverywhere, posts.length, profiles.length, scope, t, tierlists.length, visibleTitleCount]);
 
   const currentHeading = useMemo(() => {
     if (scope === 'posts') return hasAnyQuery ? t('discover.postsResultsFor', { query }) : t('discover.scopePosts');
@@ -525,6 +534,13 @@ export function Discover() {
         : scope === 'tierlists'
           ? tierlists.length
           : allScopeCount;
+  const scopeLoading = scope === 'all' ? hasAnyLoading : loading[scope];
+  const scopeHasError = scope === 'all' ? Object.values(error).some(Boolean) : Boolean(error[scope]);
+  const resultsStatus = scopeLoading
+    ? t('discover.loadingResults')
+    : scopeHasError ? '' : t('discover.resultCount', { count: totalResults });
+  const showTitleControls = scope === 'all' || scope === 'titles';
+  const activeFilterCount = Number(titleType !== 'all') + Number(hasActiveTag);
 
   return (
     <div className="dv2-root animate-fade-in">
@@ -564,20 +580,47 @@ export function Discover() {
         </DiscoverHero>
 
         <section ref={browseSectionRef} className="dv2-layout">
-          {(scope === 'all' || scope === 'titles') ? (
-            <aside className="dv2-sidebar">
-              <DiscoverFilterBar
-                activeTitleType={titleType}
-                onTitleTypeChange={setTitleType}
-                activeTag={tag}
-                onToggleTag={toggleTag}
-              />
+          {showTitleControls ? (
+            <aside className="dv2-sidebar" data-filters-open={mobileFiltersOpen}>
+              <button
+                className="dv2-mobile-filters-toggle"
+                type="button"
+                aria-expanded={mobileFiltersOpen}
+                aria-controls={filtersPanelId}
+                onClick={() => setMobileFiltersOpen((open) => !open)}
+              >
+                <SlidersHorizontal size={17} aria-hidden="true" />
+                {t('discover.filtersButton')}
+                {activeFilterCount > 0 && <span className="dv2-mobile-filter-count">{activeFilterCount}</span>}
+                <ChevronDown size={17} aria-hidden="true" />
+              </button>
+              <div className="dv2-sidebar-panel" id={filtersPanelId}>
+                <DiscoverFilterBar
+                  activeTitleType={titleType}
+                  onTitleTypeChange={setTitleType}
+                  activeTag={tag}
+                  onToggleTag={toggleTag}
+                />
+              </div>
             </aside>
           ) : null}
 
           <div className="dv2-results">
-            <div className="dv2-results-count">
-              {totalResults} {language === 'th' ? 'รายการ' : 'results'}
+            <div className="dv2-results-toolbar">
+              <div className={resultsStatus ? 'dv2-results-count' : undefined} role="status">{resultsStatus}</div>
+              {showTitleControls && (
+                <SortSelect
+                  value={sortBy}
+                  onChange={setSortBy}
+                  label={t('watchlist.sort')}
+                  className="dv2-sort"
+                  selectAriaLabel={t('discover.sortResultsAria')}
+                >
+                  {TITLE_SORT_OPTIONS.filter(({ id }) => id !== 'match').map(({ id, labelKey }) => (
+                    <option value={id} key={id}>{t(labelKey)}</option>
+                  ))}
+                </SortSelect>
+              )}
             </div>
 
             <DiscoverResults

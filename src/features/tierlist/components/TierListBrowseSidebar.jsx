@@ -14,11 +14,11 @@ export function TierListBrowseSidebar({
   trendingTemplates,
 }) {
   return (
-    <aside className="tierlist-browse-sidebar">
+    <aside className="tierlist-browse-sidebar" aria-label={pick('เทมเพลตยอดนิยม', 'Trending templates')}>
       <div className="tierlist-browse-sidebar-card">
         <h3>{pick('เทมเพลตยอดนิยม', 'Trending Templates')}</h3>
-        <ul className="tierlist-trending-list">
-          {trendingTemplates.map((template, index) => {
+        <ol className="tierlist-trending-list">
+          {trendingTemplates.map((template) => {
             const entityById = getBestEntityMapForIds(entityMaps, template.titleIds, template.entityType);
             const fallbackEntity = template.titleIds
               .slice(0, BROWSE_ENTITY_IDS_PER_TEMPLATE)
@@ -29,7 +29,6 @@ export function TierListBrowseSidebar({
             return (
               <li key={template.id}>
                 <Link className="tierlist-trending-item" to={`/tierlist/template/${template.id}`}>
-                  <span className="tierlist-trending-rank">{index + 1}.</span>
                   {coverArtwork ? (
                     <img
                       className={`tierlist-trending-thumb${normalizeTemplatePreviewFit(template.previewArtworkFit) === 'contain' ? ' is-contain' : ''}`}
@@ -48,7 +47,7 @@ export function TierListBrowseSidebar({
               </li>
             );
           })}
-        </ul>
+        </ol>
       </div>
     </aside>
   );

@@ -3,80 +3,66 @@ import {
   mapStatus,
   slugify,
 } from './adminFetchNormalization';
+import { fetchJikanMangaPage, mapJikanMangaStatus } from '@/shared/lib/jikan';
 import { supabase } from '@/shared/lib/supabase';
 
-const JIKAN_BASE = 'https://api.jikan.moe/v4';
-
-export async function fetchAdminJikanPage(page, jikanCfg, signal) {
-  const params = new URLSearchParams({
-    type: 'manhwa',
-    genres: '49',
-    genres_exclude: '28,26',
-    limit: String(jikanCfg.perPage),
-    page: String(page),
-    order_by: jikanCfg.sort,
-    sort: 'desc',
+export function fetchAdminJikanPage(page, jikanCfg, signal) {
+  return fetchJikanMangaPage({
+    page,
+    limit: jikanCfg.perPage,
+    genresExclude: '28,26',
+    orderBy: jikanCfg.sort,
+    signal,
   });
-  const res = await fetch(`${JIKAN_BASE}/manga?${params}`, { signal });
-  if (!res.ok) throw new Error(`Jikan ตอบกลับ ${res.status}`);
-  return res.json();
-}
-
-function mapJikanStatus(s) {
-  if (!s) return 'ongoing';
-  const normalized = s.toLowerCase();
-  if (normalized.includes('finish')) return 'completed';
-  if (normalized.includes('hiatus')) return 'hiatus';
-  if (normalized.includes('discontinu') || normalized.includes('cancel')) return 'cancelled';
-  return 'ongoing';
 }
 
 export function normalizeJikanMangaEntry(item) {
-  const title = item.title_english || item.title || `jikan-${item.mal_id}`;
-  const slugBase = item.title_english || item.title || `manhwa-${item.mal_id}`;
-  const allGenreNames = [
+  const title = item.titleEnglish || item.title || `jikan-${item.malId}`;
+  const slugBase = item.titleEnglish || item.title || `manhwa-${item.malId}`;
+  const coverImage = item.images?.large || item.imageUrl || null;
+  const allGenreNames = [...new Set([
     ...(item.genres || []).map((genre) => genre.name),
     ...(item.themes || []).map((theme) => theme.name),
     ...(item.demographics || []).map((demographic) => demographic.name),
-  ];
-  const releaseYear = item.published?.from ? new Date(item.published.from).getFullYear() : null;
+  ].filter(Boolean))];
+  const releaseYear = item.published?.from ? new Date(item.published.from).getUTCFullYear() : null;
 
   return {
-    malId: String(item.mal_id),
+    malId: String(item.malId),
     displayTitle: title,
-    coverImage: item.images?.jpg?.large_image_url || item.images?.jpg?.image_url || null,
+    coverImage,
     canonical: {
-      slug: `${slugify(slugBase) || 'manhwa'}-mal-${item.mal_id}`,
+      slug: `${slugify(slugBase) || 'manhwa'}-mal-${item.malId}`,
       canonical_title: title,
       type: 'manga',
       subtype: 'manhwa',
       origin_country: 'KR',
       origin_language: 'ko',
-      status: mapJikanStatus(item.status),
-      release_year: releaseYear,
+      status: mapJikanMangaStatus(item.status),
+      release_year: Number.isInteger(releaseYear) ? releaseYear : null,
       chapters: item.chapters || null,
       volumes: item.volumes || null,
       episodes: null,
       duration_minutes: null,
       is_adult: true,
-      cover_image: item.images?.jpg?.large_image_url || item.images?.jpg?.image_url || null,
+      cover_image: coverImage,
       banner_image: null,
       synopsis: item.synopsis || null,
-      avg_score: item.score ? Math.round(item.score * 10) : null,
-      popularity_score: item.scored_by || null,
+      avg_score: Number.isFinite(item.score) ? Math.round(item.score * 10) : null,
+      popularity_score: item.members || item.scoredBy || null,
       last_synced_at: new Date().toISOString(),
     },
     aliases: [
-      item.title_english && { alias: item.title_english, language_code: 'en', alias_type: 'english', is_primary: true },
-      item.title && item.title !== item.title_english && { alias: item.title, language_code: 'ja-Latn', alias_type: 'romaji', is_primary: !item.title_english },
-      item.title_japanese && { alias: item.title_japanese, language_code: null, alias_type: 'native', is_primary: false },
+      item.titleEnglish && { alias: item.titleEnglish, language_code: 'en', alias_type: 'english', is_primary: true },
+      item.title && item.title !== item.titleEnglish && { alias: item.title, language_code: 'ja-Latn', alias_type: 'romaji', is_primary: !item.titleEnglish },
+      item.titleJapanese && { alias: item.titleJapanese, language_code: null, alias_type: 'native', is_primary: false },
     ].filter(Boolean),
     genres: allGenreNames.map((genre_name) => ({ genre_name })),
     tags: allGenreNames.map((tag_name) => ({ tag_name, weight: null, source_provider: 'jikan' })),
     moodIds: deriveMoodIds([item.synopsis, ...allGenreNames]),
     sourceRef: {
       provider: 'jikan',
-      external_id: String(item.mal_id),
+      external_id: String(item.malId),
       external_url: item.url || null,
       source_priority: 20,
     },
@@ -97,7 +83,7 @@ export function normalizePornhwaDbEntry(item) {
   const slugBase = item.slug || item.title || `manhwa-${item.id}`;
   const genreTags = [...new Set((item.genreTags || []).filter(Boolean))];
   const allTags = [...new Set([...genreTags, item.orientation || null].filter(Boolean))];
-  const averageRating = Number(item.averageRating);
+  const averageRating = item.averageRating == null ? null : Number(item.averageRating);
   const normalizedScore = Number.isFinite(averageRating) ? averageRating * 20 : null;
 
   return {
@@ -148,49 +134,45 @@ export function normalizePornhwaDbEntry(item) {
   };
 }
 
-export async function fetchAdminPornhwaDbPage(page, pornhwaCfg, signal) {
+async function fetchPornhwaDbViaProxy(body, signal) {
   if (!supabase) throw new Error('Supabase unavailable');
-  const { data, error } = await supabase.functions.invoke('pornhwadb-proxy', {
-    body: {
-      apiKey: pornhwaCfg.apiKey || undefined,
-      page,
-      limit: pornhwaCfg.perPage,
-      sort: pornhwaCfg.sort,
-      order: 'desc',
-      status: pornhwaCfg.status || undefined,
-      orientation: pornhwaCfg.orientation || undefined,
-      minRatings: pornhwaCfg.minRatings || undefined,
-      tags: pornhwaCfg.tags || undefined,
-    },
-    signal,
-  });
+  const { data, error } = await supabase.functions.invoke('pornhwadb-proxy', { body, signal });
+  signal?.throwIfAborted();
   if (error) {
-    if (typeof error.context?.json === 'function') {
-      try {
-        const payload = await error.context.json();
-        throw new Error(payload?.error || payload?.message || error.message || 'PornhwaDB fetch failed');
-      } catch (contextError) {
-        if (contextError instanceof Error && contextError.message) {
-          throw contextError;
-        }
-      }
-    }
-    if (typeof error.context?.text === 'function') {
-      try {
-        const message = await error.context.text();
-        if (message) {
-          throw new Error(message);
-        }
-      } catch (contextError) {
-        if (contextError instanceof Error && contextError.message) {
-          throw contextError;
-        }
-      }
-    }
-    throw new Error(error.message || 'PornhwaDB fetch failed');
+    const response = error.context;
+    const payload = typeof response?.json === 'function' ? await response.json().catch(() => null) : null;
+    throw new Error(payload?.error || payload?.message || error.message || 'PornhwaDB fetch failed');
   }
-
+  if (!Array.isArray(data?.data)) throw new Error('Invalid PornhwaDB response');
   return data;
+}
+
+export function fetchAdminPornhwaDbPage(page, config, signal) {
+  return fetchPornhwaDbViaProxy({
+    page,
+    limit: config.perPage,
+    sort: config.sort,
+    order: 'desc',
+    status: config.status || undefined,
+    orientation: config.orientation || undefined,
+    minRatings: config.minRatings || undefined,
+    tags: config.tags || undefined,
+  }, signal);
+}
+
+export function fetchPornhwaDbCharactersViaProxy(slug, signal) {
+  return fetchPornhwaDbViaProxy({ path: 'title-characters', slug }, signal);
+}
+
+export function hasPornhwaDbNextPage(pageData, page, perPage) {
+  const pagination = pageData.pagination || {};
+  for (const flag of [pagination.hasMore, pagination.hasNextPage, pagination.has_next_page]) {
+    if (typeof flag === 'boolean') return flag;
+  }
+  const totalPages = Number(pagination.totalPages ?? pagination.total_pages);
+  if (totalPages > 0) return page < totalPages;
+  const total = Number(pagination.total ?? pagination.totalItems ?? pagination.total_items);
+  return total > 0 ? page * perPage < total : pageData.data.length >= perPage;
 }
 
 export async function resolveAdminTrailerFromFallbackSources({

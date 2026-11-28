@@ -1,69 +1,93 @@
 import React from 'react';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { Check, RefreshCw } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { TitleCard } from '@/shared/components/ui/Card';
 import { SkeletonGrid } from '@/shared/components/ui/SkeletonGrid';
 import { EmptyState } from '@/shared/components/ui/EmptyState';
+import { ErrorState } from '@/shared/components/ui/ErrorState';
 import { SortSelect } from '@/shared/components/ui/SortSelect';
 import { TITLE_SORT_OPTIONS } from '@/shared/lib/titleSorting';
+import { TIME_OPTIONS, getLocalizedLabel, getLocalizedMoodName } from '@/shared/data/moods';
 
 export function HomeResultsSection({
-  isVisible,
+  status,
+  appliedFilters,
+  visibleMoods,
+  language,
   sectionRef,
   t,
-  isLoading,
   hideSeen,
   displayResults,
   shownResultsCount,
   resultSortBy,
   onResultSortChange,
-  hasSourceResults,
   onRefresh,
   pagedResults,
   resultsTotalPages,
   resultsPage,
   onResultsPageChange,
-  onClearFilters,
+  onEditFilters,
+  onShowSeen,
 }) {
-  if (!isVisible) {
-    return null;
+  if (status === 'idle') return null;
+
+  const releaseStatus = TIME_OPTIONS.find((option) => option.id === appliedFilters?.timeOption);
+  const filters = [
+    appliedFilters?.type && appliedFilters.type !== 'all' && t(`home.filterTypeOptions.${appliedFilters.type}`),
+    ...visibleMoods.filter((mood) => appliedFilters?.moods.includes(mood.id)).map((mood) => getLocalizedMoodName(mood, language)),
+    releaseStatus && getLocalizedLabel(releaseStatus, language),
+  ].filter(Boolean);
+  const isLoading = status === 'loading';
+  const hasResults = status === 'success' && displayResults.length > 0;
+  let message = '';
+  if (isLoading) message = t('home.findingMatches');
+  if (status === 'success') {
+    message = hasResults
+      ? t('home.showingTitlesCount', { shown: shownResultsCount, count: displayResults.length })
+      : t('home.noMatchingTitles');
   }
 
   return (
-    <section id="results-section" ref={sectionRef} className="section results-section">
+    <section id="results-section" ref={sectionRef} className="section results-section" aria-labelledby="home-results-title" tabIndex={-1}>
       <div className="container">
         <div className="results-header">
-          <h2 className="section-heading">
-            {t('home.recommendationsForYou')}
-            {displayResults.length > 0 && <span className="results-count">{t('home.titlesCount', { count: displayResults.length })}</span>}
-          </h2>
-          <div className="results-toolbar-actions" role="toolbar" aria-label={t('home.resultsToolbarAria')}>
-            {displayResults.length > 0 && (
-              <span className="results-visible-count">
-                {t('home.showingTitlesCount', { shown: shownResultsCount, count: displayResults.length })}
-              </span>
+          <div>
+            <h2 id="home-results-title" className="section-heading">{t('home.recommendationsForYou')}</h2>
+            {filters.length > 0 && (
+              <div className="results-applied-filters">
+                <span>{t('home.appliedFilters')}</span>
+                {filters.map((label) => (
+                  <span key={label} className="results-applied-filter"><Check size={13} aria-hidden="true" />{label}</span>
+                ))}
+              </div>
             )}
-            <SortSelect
-              value={resultSortBy}
-              onChange={onResultSortChange}
-              label={t('watchlist.sort')}
-              className="results-sorter"
-            >
-              {TITLE_SORT_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>{t(option.labelKey)}</option>
-              ))}
-            </SortSelect>
-            {hasSourceResults && (
-              <Button variant="ghost" size="sm" onClick={onRefresh} icon={isLoading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}>
+            <p className="results-visible-count" role="status">{message}</p>
+          </div>
+          {hasResults && (
+            <div className="results-toolbar-actions" role="group" aria-label={t('home.resultsToolbarAria')}>
+              <SortSelect
+                value={resultSortBy}
+                onChange={onResultSortChange}
+                label={t('watchlist.sort')}
+                className="results-sorter"
+              >
+                {TITLE_SORT_OPTIONS.map((option) => (
+                  <option key={option.id} value={option.id}>{t(option.labelKey)}</option>
+                ))}
+              </SortSelect>
+              <Button variant="ghost" size="sm" onClick={onEditFilters}>{t('home.editFilters')}</Button>
+              <Button variant="ghost" size="sm" onClick={onRefresh} icon={<RefreshCw size={16} />}>
                 {t('common.refresh')}
               </Button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {isLoading ? (
           <SkeletonGrid />
-        ) : displayResults.length > 0 ? (
+        ) : status === 'error' ? (
+          <ErrorState message={t('home.recommendError')} onRetry={onRefresh} />
+        ) : hasResults ? (
           <>
             <div className="results-grid stagger-children">
               {pagedResults.map((title) => (
@@ -96,13 +120,12 @@ export function HomeResultsSection({
           </>
         ) : (
           <EmptyState
-            icon="No Match"
-            title={t('home.noMatchingTitles')}
-            message={`${t('home.relaxFilters')}${hideSeen ? t('home.hideSeenHint') : ''}.`}
+            message={t(hideSeen ? 'home.emptyWithHiddenTitles' : 'home.emptyRecommendations')}
             action={(
-              <Button variant="outline" onClick={onClearFilters}>
-                {t('home.clearFilters')}
-              </Button>
+              <div className="results-recovery-actions">
+                <Button variant="outline" onClick={onEditFilters}>{t('home.editFilters')}</Button>
+                {hideSeen && <Button variant="ghost" onClick={onShowSeen}>{t('home.showSeenTitles')}</Button>}
+              </div>
             )}
           />
         )}

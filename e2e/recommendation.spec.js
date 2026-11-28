@@ -1,59 +1,123 @@
 import { test, expect } from '@playwright/test';
 
-// Recommendation flow lives on the Home page:
-//   1. User picks a mood (quick-mood-chip)
-//   2. Page scrolls to #results-section and shows TitleCards
-//   3. User can change type, sort, pagination
+const catalog = [{
+  id: 1,
+  slug: 'comedy-sample',
+  canonical_title: 'Comedy Sample',
+  type: 'anime',
+  subtype: 'anime',
+  cover_image: '/battle-placeholder.svg',
+  is_adult: false,
+  avg_score: 85,
+  popularity_score: 100,
+  status: 'ongoing',
+  moods: [{ mood_id: 'funny' }],
+}];
 
-test.describe('Recommendation — mood selection triggers results', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/');
-    // Wait for mood chips to render (trending section loads first)
-    await page.waitForSelector('.quick-mood-chip', { state: 'visible', timeout: 15000 });
-  });
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem('moodtoon-language', 'th'));
+  await page.route('**/rest/v1/**', (route) => route.fulfill({
+    json: new URL(route.request().url()).pathname.endsWith('/canonical_titles') ? catalog : [],
+  }));
+});
 
-  test('clicking a mood chip marks it active', async ({ page }) => {
-    const firstChip = page.locator('.quick-mood-chip').first();
-    await firstChip.click();
-    await expect(firstChip).toHaveClass(/active/);
-  });
+async function openFinder(page) {
+  await page.getByRole('button', { name: 'เริ่มค้นหา', exact: true }).click();
+  return page.getByRole('region', { name: 'เลือกสิ่งที่อยากดู' });
+}
 
-  test('selecting a mood shows the results section', async ({ page }) => {
-    const firstChip = page.locator('.quick-mood-chip').first();
-    await firstChip.click();
+test('home mood shortcuts show recommendations and pass the selection to the finder', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const quickMoods = page.getByRole('group', { name: 'แนะนำตามอารมณ์' });
+  await expect(quickMoods.getByRole('button')).toHaveCount(6);
+  await expect(page.getByRole('group', { name: 'แนะนำตามแท็ก 18+' })).toHaveCount(0);
+  const comedy = quickMoods.getByRole('button', { name: 'ตลก', exact: true });
+  const idleBackground = await comedy.evaluate((button) => getComputedStyle(button).backgroundColor);
+  await comedy.hover();
+  const hoverBackground = await comedy.evaluate((button) => getComputedStyle(button).backgroundColor);
+  expect(hoverBackground).not.toBe(idleBackground);
+  await comedy.click();
+  await expect(comedy).toHaveAttribute('aria-pressed', 'true');
+  await expect(comedy.locator('.quick-mood-check')).toBeVisible();
+  await expect(comedy).not.toHaveCSS('background-color', hoverBackground);
+  const results = page.getByRole('region', { name: 'คำแนะนำสำหรับคุณ' });
+  await expect(results.locator('.title-card')).toContainText('Comedy Sample');
+  await expect(results.locator('.results-applied-filter')).toHaveText(['ตลก']);
+  await results.getByRole('button', { name: 'ปรับตัวกรอง' }).click();
+  const finder = page.getByRole('region', { name: 'เลือกสิ่งที่อยากดู' });
+  const comedyFilter = finder.getByRole('button', { name: 'ตลก', exact: true });
+  await expect(comedyFilter).toHaveAttribute('aria-pressed', 'true');
+  await expect(comedyFilter.locator('.mood-check')).toBeVisible();
+  await comedyFilter.click();
+  await expect(comedyFilter.locator('.mood-check')).toHaveCount(0);
+  await expect(results.locator('.results-applied-filter')).toHaveText(['ตลก']);
+});
 
-    // Results section should become visible (may need time to fetch)
-    await expect(page.locator('#results-section')).toBeVisible({ timeout: 15000 });
-  });
+test('18+ home shortcuts show the six tags from the reference', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.addInitScript(() => localStorage.setItem('moodtoon-show-adult', 'true'));
+  await page.goto('/');
 
-  test('results section contains title cards after mood selection', async ({ page }) => {
-    const firstChip = page.locator('.quick-mood-chip').first();
-    await firstChip.click();
+  const tags = page.getByRole('group', { name: 'แนะนำตามแท็ก 18+' });
+  await expect(tags.getByRole('button')).toHaveText(['ฮาเร็ม', 'NTR', 'CEO / ออฟฟิศ', 'ต้องห้าม / Taboo', 'Yandere / หมกมุ่น', 'Femdom']);
+  await expect(page.getByRole('group', { name: 'แนะนำตามอารมณ์' })).toHaveCount(0);
+  const bounds = await tags.getByRole('button').evaluateAll((nodes) => nodes.map((node) => {
+    const { left, right, top, height } = node.getBoundingClientRect();
+    return { left, right, top, height };
+  }));
+  expect(new Set(bounds.map(({ top }) => top)).size).toBe(2);
+  expect(bounds.every(({ left, right, height }) => left >= 0 && right <= 320 && height >= 44)).toBe(true);
+});
 
-    await page.waitForSelector('#results-section .title-card', { timeout: 15000 });
-    const cards = page.locator('#results-section .title-card');
-    await expect(cards.first()).toBeVisible();
-  });
+test('mood picker starts small and keeps selected moods visible when collapsed', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  const finder = await openFinder(page);
+  const moods = finder.locator('.mood-btn');
+  await expect(moods).toHaveCount(6);
+  for (const index of [0, 1, 2]) {
+    await moods.nth(index).click();
+    await expect(moods.nth(index)).toHaveAttribute('aria-pressed', 'true');
+  }
+  await expect(moods.nth(3)).toBeDisabled();
+  await moods.nth(1).click();
+  await expect(moods.nth(1)).toHaveAttribute('aria-pressed', 'false');
+  await expect(moods.nth(3)).toBeEnabled();
 
-  test('selecting another mood switches active chip', async ({ page }) => {
-    const chips = page.locator('.quick-mood-chip');
-    await chips.nth(0).click();
-    await expect(chips.nth(0)).toHaveClass(/active/);
+  const allMoods = finder.getByRole('button', { name: 'ดูมู้ดทั้งหมด' });
+  const bedtime = finder.getByRole('button', { name: 'ก่อนนอน', exact: true });
+  await expect(bedtime).toBeHidden();
+  await allMoods.click();
+  await bedtime.click();
+  await finder.getByRole('button', { name: 'แสดงน้อยลง' }).click();
+  await expect(moods).toHaveCount(7);
+  await expect(bedtime).toHaveAttribute('aria-pressed', 'true');
+  await expect(finder.getByRole('status')).toHaveText('เลือกแล้ว 3/3');
+  await bedtime.click();
+  await expect(moods).toHaveCount(6);
+  await expect(allMoods).toBeFocused();
+  await expect(page.locator('#results-section')).toHaveCount(0);
+});
 
-    await chips.nth(1).click();
+test('random pick opens from the mobile home and returns focus when closed', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/');
+  const random = page.getByRole('button', { name: 'สุ่มรายการ' });
+  await random.click();
 
-    await expect(chips.nth(0)).not.toHaveClass(/active/);
-    await expect(chips.nth(1)).toHaveClass(/active/);
-  });
+  const dialog = page.getByRole('dialog', { name: 'เรื่องที่สุ่มได้' });
+  await expect(dialog.locator('.title-card')).toContainText('Comedy Sample');
+  const close = dialog.getByRole('button', { name: 'ปิดหน้าต่างสุ่มเรื่อง' });
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.click();
+  await expect(dialog).toBeHidden();
+  await expect(random).toBeFocused();
 
-  test('clicking the same quick mood keeps it active', async ({ page }) => {
-    const firstChip = page.locator('.quick-mood-chip').first();
-    await firstChip.click();
-    await expect(firstChip).toHaveClass(/active/);
-
-    await firstChip.click(); // quick mood remains selected
-    await expect(firstChip).toHaveClass(/active/);
-  });
+  await random.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 });
 
 test.describe('Recommendation — trending section always shows', () => {
@@ -80,39 +144,144 @@ test.describe('Recommendation — trending section always shows', () => {
     const alt = await firstImage.getAttribute('alt');
     expect(alt?.length).toBeGreaterThan(0);
   });
+
+  test('empty trending shelf offers a link to Discover', async ({ page }) => {
+    await page.route('**/rest/v1/canonical_titles?*', (route) => route.fulfill({ json: [] }));
+    await page.goto('/');
+    const trending = page.locator('.trending-section');
+    await expect(trending.getByText('ไม่มีเรื่องมาแรงให้แสดงตอนนี้')).toBeVisible();
+    await expect(trending.getByRole('link', { name: 'ไปที่ Discover' })).toHaveAttribute('href', '/discover');
+  });
 });
 
-test.describe('Recommendation — type filter', () => {
-  test('type filter chips exist on Home page', async ({ page }) => {
+test.describe('Recommendation — additional filters', () => {
+  test('media comes first, status stays in the summary, and clear restores defaults', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/');
-    await page.waitForSelector('.quick-mood-chip', { state: 'visible', timeout: 15000 });
+    const finder = await openFinder(page);
+    const more = finder.locator('summary');
+    const media = finder.getByRole('group', { name: 'ประเภทสื่อ' });
+    const anime = media.getByRole('radio', { name: 'อนิเมะ' });
+    const all = media.getByRole('radio', { name: 'ทั้งหมด' });
+    const status = finder.getByRole('combobox', { name: 'สถานะเรื่อง' });
+    await expect(all).toBeChecked();
+    await expect(status).toBeHidden();
+    expect(await finder.evaluate((section) => (
+      section.querySelector('.finder-media').getBoundingClientRect().bottom
+      < section.querySelector('.mood-section-heading').getBoundingClientRect().top
+    ))).toBe(true);
+    await anime.check();
+    await more.click();
+    await status.selectOption('completed');
+    const hideSeenLabel = finder.locator('label.hide-seen-toggle');
+    const hideSeen = hideSeenLabel.getByRole('checkbox');
+    const hideSeenByDefault = await hideSeen.isChecked();
+    if (!hideSeenByDefault) await hideSeenLabel.locator('.toggle-label').click();
+    const summaryStatus = more.locator('.finder-summary-status');
+    await expect(summaryStatus).toHaveText('จบแล้ว · ซ่อนเรื่องที่ดูแล้ว');
+    await more.press('Enter');
+    await expect(status).toBeHidden();
+    await expect(summaryStatus).toHaveText('จบแล้ว · ซ่อนเรื่องที่ดูแล้ว');
+    await expect(more.locator('.finder-summary-chevron')).toHaveCSS('transform', 'none');
+    expect(await more.evaluate((summary) => summary.scrollWidth <= summary.clientWidth)).toBe(true);
+    await more.press('Enter');
+    await expect(more.locator('.finder-summary-chevron')).toHaveCSS('transform', 'matrix(-1, 0, 0, -1, 0, 0)');
+    await hideSeenLabel.locator('.toggle-label').click();
+    await expect(hideSeen).not.toBeChecked();
+    await more.click();
+    await expect(status).toBeHidden();
+    await expect(more).toContainText('จบแล้ว');
+    await expect(anime).toBeChecked();
+    await more.click();
+    await expect(status).toHaveValue('completed');
 
-    // Home uses TYPE_OPTIONS displayed as type chips / tabs
-    // Verify page doesn't crash when type filter changes
-    // (exact selector depends on Home structure — find any type-related toggle)
-    await expect(page.locator('body')).not.toContainText('Cannot read properties');
+    await finder.getByRole('button', { name: 'ล้างตัวกรองทั้งหมด' }).click();
+    await expect(all).toBeChecked();
+    await expect(status).toHaveValue('');
+    await expect(hideSeen).toHaveJSProperty('checked', hideSeenByDefault);
+    await expect(finder.getByRole('button', { name: 'หาเรื่องที่ใช่' })).toBeFocused();
   });
 });
 
 test.describe('Recommendation — result sort', () => {
-  test('sort selector changes value inside results section', async ({ page }) => {
+  test('submitting a media type and mood shows matching recommendations and their sort selector', async ({ page }) => {
+    const manga = {
+      ...catalog[0], id: 2, slug: 'comedy-manga', canonical_title: 'Comedy Manga', type: 'manga', subtype: 'manga',
+    };
+    await page.route('**/rest/v1/canonical_titles?*', (route) => route.fulfill({ json: [...catalog, manga] }));
     await page.goto('/');
-    await page.waitForSelector('.quick-mood-chip', { state: 'visible', timeout: 15000 });
+    const finder = await openFinder(page);
+    await finder.getByRole('radio', { name: 'มังงะ' }).check();
+    await expect(finder.locator('label[data-type="manga"] .finder-media-check')).toBeVisible();
+    await finder.getByRole('button', { name: 'ตลก', exact: true }).click();
+    await finder.getByRole('button', { name: 'หาเรื่องที่ใช่', exact: true }).click();
 
-    // Trigger results
-    await page.locator('.quick-mood-chip').first().click();
-    await page.waitForSelector('#results-section', { state: 'visible', timeout: 15000 });
-
-    // Results section has its own sort selector
-    const sortSelect = page.locator('#results-section select, .results-section select').first();
-    if (await sortSelect.isVisible()) {
-      await sortSelect.selectOption('score');
-      await expect(sortSelect).toHaveValue('score');
-    }
+    await expect(finder).toBeHidden();
+    const results = page.getByRole('region', { name: 'คำแนะนำสำหรับคุณ' });
+    await expect(results).toBeFocused();
+    await expect(results.locator('.results-applied-filter')).toHaveText(['มังงะ', 'ตลก']);
+    const resultCards = results.locator('.title-card');
+    await expect(resultCards).toHaveCount(1);
+    await expect(resultCards.first()).toContainText('Comedy Manga');
+    const sortSelect = results.getByRole('combobox');
+    await sortSelect.selectOption('score');
+    await expect(sortSelect).toHaveValue('score');
   });
 });
 
 test.describe('Recommendation — empty state', () => {
+  test('an empty search stays visible and Edit filters returns to the current selection', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+
+    const finder = await openFinder(page);
+    await finder.locator('summary').click();
+    const status = finder.getByRole('combobox', { name: 'สถานะเรื่อง' });
+    await status.selectOption('completed');
+    await finder.getByRole('button', { name: 'ตลก', exact: true }).click();
+    await finder.getByRole('button', { name: 'หาเรื่องที่ใช่', exact: true }).click();
+
+    const results = page.getByRole('region', { name: 'คำแนะนำสำหรับคุณ' });
+    await expect(results).toBeFocused();
+    await expect(results.getByRole('status')).toHaveText('ไม่พบเรื่องที่ตรง');
+    await expect(results.locator('.results-applied-filter')).toHaveText(['ตลก', 'จบแล้ว']);
+    await results.getByRole('button', { name: 'ปรับตัวกรอง' }).click();
+
+    await expect(finder).toBeFocused();
+    await expect(status).toHaveValue('completed');
+    await expect(finder.getByRole('button', { name: 'ตลก', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('a failed search announces the error and can retry the same selection', async ({ page }) => {
+    let catalogRequests = 0;
+    let finishFirstRequest;
+    const firstRequest = new Promise((resolve) => { finishFirstRequest = resolve; });
+    await page.route('**/rest/v1/canonical_titles?*', async (route) => {
+      const order = new URL(route.request().url()).searchParams.get('order');
+      if (order === 'id.asc' && ++catalogRequests === 1) {
+        await firstRequest;
+        await route.fulfill({ status: 400, json: { code: 'TEST_ERROR', message: 'Catalog unavailable' } });
+        return;
+      }
+      await route.fulfill({ json: catalog });
+    });
+
+    await page.goto('/');
+    const finder = await openFinder(page);
+    await finder.getByRole('button', { name: 'ตลก', exact: true }).click();
+    await finder.getByRole('button', { name: 'หาเรื่องที่ใช่', exact: true }).click();
+    const results = page.getByRole('region', { name: 'คำแนะนำสำหรับคุณ' });
+    try {
+      await expect(results.getByRole('status')).toHaveText('กำลังหาเรื่องที่ตรง...');
+    } finally {
+      finishFirstRequest();
+    }
+    await expect(results.getByRole('alert')).toContainText('โหลดคำแนะนำไม่สำเร็จ');
+    await results.getByRole('button', { name: 'ลองใหม่' }).click();
+    await expect(results.locator('.title-card')).toContainText('Comedy Sample');
+  });
+
   test('page does not crash on load without supabase data', async ({ page }) => {
     // Supabase may not be available in test env — app should degrade gracefully
     await page.goto('/');

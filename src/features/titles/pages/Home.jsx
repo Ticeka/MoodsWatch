@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useState } from 'react';
 import { useFavoriteTitles } from '@/features/profile/hooks/useFavoriteTitles';
 import { useHiddenTitles } from '@/features/profile/hooks/useHiddenTitles';
 import { useProfilePreferences } from '@/features/profile/hooks/useProfilePreferences';
@@ -16,7 +16,15 @@ import { useHomeContinueWatching } from '@/features/titles/hooks/useHomeContinue
 import { useHomeDiscovery } from '@/features/titles/hooks/useHomeDiscovery';
 import '../styles/Home.css';
 
+function focusFinder() {
+  const finder = document.getElementById('finder-section');
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  finder?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
+  finder?.focus({ preventScroll: true });
+}
+
 export function Home() {
+  const [isFinderOpen, setIsFinderOpen] = useState(false);
   const { language, t } = useLanguage();
   const { showAdult } = useAgeGate();
   const { watchlist, advanceProgress, updateItem, setConsumptionTarget, catchUpToTarget } = useWatchlist();
@@ -30,7 +38,6 @@ export function Home() {
     hiddenFromDiscoveryIds,
     prefs,
     showAdult,
-    t,
   });
   const continueWatching = useHomeContinueWatching({
     watchlist,
@@ -43,19 +50,32 @@ export function Home() {
     t,
   });
 
-  const quickMoods = discovery.visibleMoods.slice(0, 6);
   const heroTitle = discovery.heroBlock?.title || t('home.heroTitle');
   const heroSubtitle = discovery.heroBlock?.subtitle || t('home.heroSubtitle');
   const heroAccent = discovery.heroBlock?.config?.accentText || t('home.heroAccent');
   const heroCtaLabel = discovery.heroBlock?.config?.ctaLabel || t('home.startFinding');
-  const heroCtaHref = discovery.heroBlock?.config?.ctaHref || null;
-  const showContinueSection = (discovery.hasContinueBlock || !discovery.hasEditorialBlocks)
-    && continueWatching.continueCards.length > 0
-    && !discovery.results.length
-    && !discovery.isLoading;
-  const showTrendingSection = (discovery.hasTrendingBlock || !discovery.hasEditorialBlocks)
-    && !discovery.results.length
-    && !discovery.isLoading;
+  const configuredCtaHref = discovery.heroBlock?.config?.ctaHref;
+  const heroCtaHref = configuredCtaHref === '#finder-section' || configuredCtaHref === '/#finder-section'
+    ? null
+    : configuredCtaHref;
+  const showHomeShelves = !discovery.isLoading && discovery.displayResults.length === 0;
+  const showContinueSection = showHomeShelves && (discovery.hasContinueBlock || !discovery.hasEditorialBlocks)
+    && continueWatching.continueCards.length > 0;
+  const showTrendingSection = showHomeShelves && (discovery.hasTrendingBlock || !discovery.hasEditorialBlocks);
+
+  useLayoutEffect(() => {
+    if (isFinderOpen) focusFinder();
+  }, [isFinderOpen]);
+
+  function openFinder() {
+    if (isFinderOpen) focusFinder();
+    else setIsFinderOpen(true);
+  }
+
+  function closeFinder() {
+    setIsFinderOpen(false);
+    document.getElementById('home-finder-toggle')?.focus();
+  }
 
   return (
     <div className="home-page animate-fade-in">
@@ -74,14 +94,22 @@ export function Home() {
         heroSubtitle={heroSubtitle}
         heroCtaLabel={heroCtaLabel}
         heroCtaHref={heroCtaHref}
-        quickMoods={quickMoods}
-        moods={discovery.moods}
-        language={language}
-        onQuickMood={discovery.handleQuickMood}
+        isFinderOpen={isFinderOpen}
+        onToggleFinder={isFinderOpen ? closeFinder : openFinder}
         onRandomPick={discovery.handleRandomPick}
+        quickMoods={discovery.visibleMoods.slice(0, 6)}
+        selectedMoods={discovery.moods}
+        onQuickMood={(moodId) => {
+          setIsFinderOpen(false);
+          discovery.handleQuickMood(moodId);
+        }}
+        language={language}
+        showAdult={showAdult}
         t={t}
       />
       <HomeFinderSection
+        isOpen={isFinderOpen}
+        onClose={closeFinder}
         language={language}
         t={t}
         hideSeen={discovery.hideSeen}
@@ -93,33 +121,36 @@ export function Home() {
         onMoodsChange={discovery.handleMoodsChange}
         timeOption={discovery.timeOption}
         onTimeOptionChange={discovery.handleTimeOptionChange}
-        onRecommend={discovery.handleRecommend}
+        onRecommend={() => {
+          setIsFinderOpen(false);
+          discovery.handleRecommend();
+        }}
         isLoading={discovery.isLoading}
         hasActiveFilters={discovery.hasFinderActiveFilters}
         onClearAllFilters={discovery.handleClearAllFilters}
       />
       <HomeResultsSection
-        isVisible={discovery.results.length > 0 || discovery.isLoading}
+        status={discovery.recommendationStatus}
+        appliedFilters={discovery.appliedFilters}
+        visibleMoods={discovery.visibleMoods}
+        language={language}
         sectionRef={discovery.resultsSectionRef}
         t={t}
-        isLoading={discovery.isLoading}
         hideSeen={discovery.hideSeen}
         displayResults={discovery.displayResults}
         shownResultsCount={discovery.shownResultsCount}
         resultSortBy={discovery.resultSortBy}
         onResultSortChange={discovery.setResultSortBy}
-        hasSourceResults={discovery.results.length > 0}
-        onRefresh={discovery.handleRecommend}
+        onRefresh={discovery.handleRefresh}
         pagedResults={discovery.pagedResults}
         resultsTotalPages={discovery.resultsTotalPages}
         resultsPage={discovery.resultsPage}
         onResultsPageChange={discovery.handleResultsPageChange}
-        onClearFilters={discovery.handleClearResultFilters}
-      />
-      <HomeEditorialSections
-        isVisible={!discovery.results.length && !discovery.isLoading && discovery.collectionBlocks.length > 0}
-        collectionBlocks={discovery.collectionBlocks}
-        showAdult={showAdult}
+        onEditFilters={openFinder}
+        onShowSeen={() => {
+          discovery.setHideSeen(false);
+          discovery.resultsSectionRef.current?.focus({ preventScroll: true });
+        }}
       />
       <HomeContinueSection
         isVisible={showContinueSection}
@@ -129,6 +160,11 @@ export function Home() {
         onCatchUpTarget={continueWatching.handleCatchUpTarget}
         onContinueComplete={continueWatching.handleContinueComplete}
         t={t}
+      />
+      <HomeEditorialSections
+        isVisible={showHomeShelves && discovery.collectionBlocks.length > 0}
+        collectionBlocks={discovery.collectionBlocks}
+        showAdult={showAdult}
       />
       <HomeTrendingSection
         isVisible={showTrendingSection}

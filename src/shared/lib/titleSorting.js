@@ -31,6 +31,10 @@ export function sortTitlesCollection(titles, sortBy = 'match') {
     if (sortBy === 'year') {
       const yearDiff = Number(b.year || 0) - Number(a.year || 0);
       if (yearDiff !== 0) return yearDiff;
+      const releaseDateDiff = compareText(b.start_date, a.start_date);
+      if (releaseDateDiff !== 0) return releaseDateDiff;
+      const dateAddedDiff = compareText(b.created_at, a.created_at);
+      if (dateAddedDiff !== 0) return dateAddedDiff;
     }
 
     if (sortBy === 'title') {

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ChevronLeft, Loader2, Music, Play, Search, X } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ArrowUpRight, Loader2, Music, Search, X } from 'lucide-react';
+import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { getTitlesByIds } from '@/features/discover/lib/recommend';
-import { TierListArtworkImage as ArtworkImage, TierListEmptyPanel, TierListErrorPanel } from '@/features/tierlist/components';
+import { TierListArtworkImage as ArtworkImage, TierListBrowseHeader, TierListBrowseTabs, TierListEmptyPanel, TierListErrorPanel } from '@/features/tierlist/components';
 import { getMediaTypeLabel } from '@/features/tierlist/lib/tierlistLabels';
 import { getSongCountMap } from '@/features/tierlist/lib/tierlistBrowseHelpers';
 import { Button } from '@/shared/components/ui/Button';
@@ -12,14 +13,22 @@ import { filterTitlesForAgeGate } from '@/shared/lib/ageGate';
 import { getCatalogEntityName } from '@/shared/lib/catalogEntities';
 import '../styles/TierList.css';
 
+const MEDIA_TYPES = ['all', 'anime', 'manga', 'manhwa'];
+const SONG_PAGE_SIZE = 24;
+
 export function SongTierListBrowsePage() {
   const { pick } = useLanguage();
+  const { user } = useAuth();
   const { showAdult } = useAgeGate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [titlesWithSongs, setTitlesWithSongs] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [query, setQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const query = searchParams.get('q') || '';
+  const typeFilter = MEDIA_TYPES.includes(searchParams.get('type')) ? searchParams.get('type') : 'all';
+  const requestedPage = Number(searchParams.get('page'));
+  const limit = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage * SONG_PAGE_SIZE : SONG_PAGE_SIZE;
 
   useEffect(() => {
     let cancelled = false;
@@ -52,7 +61,7 @@ export function SongTierListBrowsePage() {
       }
     });
     return () => { cancelled = true; };
-  }, [pick, showAdult]);
+  }, [loadAttempt, pick, showAdult]);
 
   const filteredTitles = useMemo(() => {
     let result = typeFilter === 'all' ? titlesWithSongs : titlesWithSongs.filter((t) => t.type === typeFilter);
@@ -66,71 +75,64 @@ export function SongTierListBrowsePage() {
     return result;
   }, [titlesWithSongs, typeFilter, query]);
 
-  if (loadError && !isLoading) {
-    return (
-      <div className="tierlist-page">
-        <section className="container tierlist-section">
-          <TierListErrorPanel
-            message={loadError}
-            onRetry={() => window.location.reload()}
-            backLabel={pick('กลับไปหน้ารวม', 'Back to Browse')}
-            backTo="/tierlist"
-          />
-        </section>
-      </div>
-    );
-  }
+  const updateParams = (changes) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (!('page' in changes)) next.delete('page');
+      Object.entries(changes).forEach(([name, value]) => {
+        if (value) next.set(name, value);
+        else next.delete(name);
+      });
+      return next;
+    }, { replace: true });
+  };
 
   return (
-    <div className="tierlist-page">
-      <div className="container tierlist-browse-header">
-        <div className="tierlist-browse-header-left">
-          <h1><Music size={17} /> {pick('เทียร์ลิสต์เพลง', 'Song Tier Lists')}</h1>
-          {!isLoading && (
-            <span className="tierlist-count">{filteredTitles.length} {pick('เรื่อง', 'titles')}</span>
-          )}
-        </div>
-        <Link className="btn btn-ghost btn-sm" to="/tierlist">
-          <ChevronLeft size={13} /> {pick('เทียร์ลิสต์ทั้งหมด', 'All Tier Lists')}
-        </Link>
-      </div>
+    <div className="tierlist-page tierlist-hub tierlist-hub-songs">
+      <TierListBrowseHeader
+        pick={pick}
+        userId={user?.id}
+        title={pick('เทียร์ลิสต์เพลง', 'Song tier lists')}
+        description={pick('เลือกเรื่องเพื่อจัดอันดับเพลงเปิดและเพลงปิด', 'Pick a title to rank its opening and ending songs.')}
+      />
 
-      <div className="container tierlist-browse-filters">
-        <div className="tierlist-browse-cats">
-          {['all', 'anime', 'manga', 'manhwa'].map((type) => (
-            <button
-              key={type}
-              type="button"
-              className={`tierlist-cat-pill${typeFilter === type ? ' is-active' : ''}`}
-              onClick={() => setTypeFilter(type)}
-              aria-pressed={typeFilter === type}
-            >
-              {getMediaTypeLabel(type, pick)}
-            </button>
-          ))}
+      <section className="container tierlist-section" aria-labelledby="tierlist-song-heading">
+        <div className="tierlist-hub-section-head">
+          <h2 id="tierlist-song-heading">{pick('เรื่องที่มีเพลงเปิด–ปิด', 'Titles with theme songs')}</h2>
+          <span role="status" className="tierlist-browse-result-count">
+            {!isLoading && !loadError && pick(`${filteredTitles.length} เรื่อง`, `${filteredTitles.length} ${filteredTitles.length === 1 ? 'title' : 'titles'}`)}
+          </span>
         </div>
-        <div className="tierlist-browse-search" role="group">
-          <Search size={15} aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={pick('ค้นหาชื่อเรื่อง...', 'Search titles...')}
-            aria-label={pick('ค้นหาชื่อเรื่อง', 'Search titles')}
+        <div className="tierlist-hub-controls">
+          <TierListBrowseTabs
+            activeTabValue={typeFilter}
+            label={pick('ประเภทเรื่อง', 'Title type')}
+            onSelectTab={(value) => updateParams({ type: value === 'all' ? null : value })}
+            tabItems={MEDIA_TYPES.map((value) => ({ value, label: getMediaTypeLabel(value, pick) }))}
           />
-          {query ? (
-            <Button size="sm" variant="ghost" onClick={() => setQuery('')} aria-label={pick('ล้างคำค้นหา', 'Clear search')}>
-              <X size={14} />
-            </Button>
-          ) : null}
+          <div className="tierlist-hub-search-field">
+            <label htmlFor="tierlist-songs-query">{pick('ค้นหาชื่อเรื่อง', 'Search titles')}</label>
+            <div className="tierlist-hub-search">
+              <Search size={17} aria-hidden="true" />
+              <input id="tierlist-songs-query" type="search" value={query} onChange={(e) => updateParams({ q: e.target.value })} />
+              {query && (
+                <button type="button" onClick={() => updateParams({ q: null })} aria-label={pick('ล้างคำค้นหา', 'Clear search')}>
+                  <X size={17} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
 
-      <section className="container tierlist-section">
         {isLoading ? (
           <TierListEmptyPanel
             icon={<Loader2 size={28} className="animate-spin" />}
             title={pick('กำลังโหลดรายชื่อ', 'Loading titles')}
-            message={pick('กำลังค้นหาเรื่องที่มีเพลงสำหรับจัดอันดับ', 'Finding titles with songs available to rank.')}
+          />
+        ) : loadError ? (
+          <TierListErrorPanel
+            message={loadError}
+            onRetry={() => setLoadAttempt((current) => current + 1)}
           />
         ) : filteredTitles.length === 0 ? (
           <TierListEmptyPanel
@@ -142,34 +144,33 @@ export function SongTierListBrowsePage() {
                 : pick('ยังไม่มีเรื่องที่มีข้อมูลเพลงในตอนนี้', 'No titles with song data are available yet.')
             }
             action={query || typeFilter !== 'all' ? (
-              <Button variant="outline" onClick={() => { setQuery(''); setTypeFilter('all'); }}>
+              <Button variant="outline" onClick={() => updateParams({ q: null, type: null })}>
                 {pick('ล้างตัวกรอง', 'Clear filters')}
               </Button>
             ) : null}
           />
         ) : (
-          <div className="tierlist-browse-grid">
-            {filteredTitles.map((title) => (
-              <article key={title.id} className="glass-heavy tierlist-browse-card">
-                <div className="tierlist-browse-cover">
+          <>
+            <div className="tierlist-hub-song-grid">
+              {filteredTitles.slice(0, limit).map((title) => (
+                <Link key={title.id} className="tierlist-hub-song-card" to={`/tierlist/songs/${title.slug}`}>
                   <ArtworkImage entity={title} alt="" loading="lazy" />
-                </div>
-                <div className="tierlist-browse-card-body">
-                  <small className="tierlist-chip">{getMediaTypeLabel(title.type || 'anime', pick)}</small>
-                  <h3>{getCatalogEntityName(title)}</h3>
-                  <small className="tierlist-meta">
-                    <Music size={11} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 3 }} />
-                    {title.songCount} {pick('เพลง', 'songs')}
-                  </small>
-                </div>
-                <div className="tierlist-browse-card-actions">
-                  <Link className="btn btn-primary btn-sm" to={`/tierlist/songs/${title.slug}`}>
-                    <Play size={12} /> {pick('จัดอันดับเพลง', 'Rank Songs')}
-                  </Link>
-                </div>
-              </article>
-            ))}
-          </div>
+                  <div>
+                    <h3>{getCatalogEntityName(title)}</h3>
+                    <small>{getMediaTypeLabel(title.type || 'anime', pick)} · {pick(`${title.songCount} เพลง`, `${title.songCount} ${title.songCount === 1 ? 'song' : 'songs'}`)}</small>
+                  </div>
+                  <ArrowUpRight size={18} aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+            {filteredTitles.length > limit && (
+              <div className="tierlist-pagination">
+                <Button variant="outline" onClick={() => updateParams({ page: limit / SONG_PAGE_SIZE + 1 })}>
+                  {pick('แสดงเพิ่ม', 'Show more titles')}
+                </Button>
+              </div>
+            )}
+          </>
         )}
       </section>
     </div>

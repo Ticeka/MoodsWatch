@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { getTitlePreviewByIds } from '@/features/discover/lib/recommend';
 import {
+  TierListBrowseTabs,
   TierListEmptyPanel,
   TierListErrorPanel,
   TierListManageHero,
@@ -33,6 +34,8 @@ export function TierListManagePage() {
   const [listPage, setListPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [activeCollection, setActiveCollection] = useState('rankings');
   const [isSavingId, setIsSavingId] = useState('');
   const [editingKey, setEditingKey] = useState('');
   const [draftTitle, setDraftTitle] = useState('');
@@ -121,7 +124,7 @@ export function TierListManagePage() {
 
     load();
     return () => { cancelled = true; };
-  }, [isAuthLoading, pick, refreshLibrary, user?.id]);
+  }, [isAuthLoading, loadAttempt, pick, refreshLibrary, user?.id]);
 
   const myTemplates = useMemo(
     () => sortTemplates(
@@ -429,14 +432,14 @@ export function TierListManagePage() {
     }
   };
 
-  if (isAuthLoading || (isLoading && !loadError)) {
+  if (isAuthLoading || isLoading) {
     return (
-      <div className="tierlist-page">
+      <div className="tierlist-page tierlist-hub tierlist-hub-personal">
+        <TierListManageHero userId={user?.id} pick={pick} />
         <section className="container tierlist-section">
           <TierListEmptyPanel
             icon={<Loader2 size={28} className="animate-spin" />}
-            title={pick('กำลังโหลดพื้นที่จัดการ', 'Loading your workspace')}
-            message={pick('กำลังดึงเทมเพลตและลิสต์ของคุณ', 'Fetching your templates and rankings.')}
+            title={pick('กำลังโหลดรายการของคุณ', 'Loading your tier lists')}
           />
         </section>
       </div>
@@ -445,11 +448,12 @@ export function TierListManagePage() {
 
   if (loadError) {
     return (
-      <div className="tierlist-page">
+      <div className="tierlist-page tierlist-hub tierlist-hub-personal">
+        <TierListManageHero userId={user?.id} pick={pick} />
         <section className="container tierlist-section">
           <TierListErrorPanel
             message={loadError}
-            onRetry={() => window.location.reload()}
+            onRetry={() => setLoadAttempt((current) => current + 1)}
             backLabel={pick('กลับไปหน้ารวม', 'Back to Browse')}
             backTo="/tierlist"
           />
@@ -459,13 +463,27 @@ export function TierListManagePage() {
   }
 
   return (
-    <div className="tierlist-page">
+    <div className="tierlist-page tierlist-hub tierlist-hub-personal">
       <TierListManageHero
         myListStats={myListStats}
         myTemplatesCount={myTemplates.length}
+        userId={user?.id}
         pick={pick}
       />
 
+      <div className="container tierlist-hub-manage-controls">
+        <TierListBrowseTabs
+          activeTabValue={activeCollection}
+          label={pick('ประเภทผลงานของฉัน', 'My collection type')}
+          onSelectTab={setActiveCollection}
+          tabItems={[
+            { value: 'rankings', label: pick('อันดับ', 'Rankings') },
+            { value: 'templates', label: pick('เทมเพลต', 'Templates') },
+          ]}
+        />
+      </div>
+
+      {activeCollection === 'templates' ? (
       <TierListManageTemplatesSection
         draftDescription={draftDescription}
         draftTitle={draftTitle}
@@ -484,11 +502,12 @@ export function TierListManagePage() {
         pick={pick}
         templatePreviewEntityMap={templatePreviewEntityMap}
       />
-
+      ) : (
       <TierListManageRankingsSection
         draftDescription={draftDescription}
         draftTitle={draftTitle}
         editingKey={editingKey}
+        isSavingId={isSavingId}
         isSavingId={isSavingId}
         library={library}
         listPage={listPage}
@@ -508,6 +527,7 @@ export function TierListManagePage() {
         pick={pick}
         totalListPages={totalListPages}
       />
+      )}
     </div>
   );
 }

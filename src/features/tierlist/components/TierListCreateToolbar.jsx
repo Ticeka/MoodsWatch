@@ -1,23 +1,20 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle, Loader2, Plus, Search, XCircle } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { AlertTriangle, ArrowDown, CheckCircle, ImagePlus, Loader2, Plus, Search, XCircle } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
-import { CREATE_CATEGORY_OPTIONS, ENTITY_TYPE_OPTIONS } from '@/features/tierlist/constants';
+import { CREATE_CATEGORY_OPTIONS } from '@/features/tierlist/constants';
 import { TierListCreateCoverEditorPanel } from './TierListCreateCoverEditorPanel';
 import { TierListCreateSelectedPoolSummary } from './TierListCreateSelectedPoolSummary';
 import {
   getDisplayName,
-  getEntityTypeLabel,
   getMetaLine,
   getTierCategoryLabel,
 } from '@/features/tierlist/lib/tierlistLabels';
 import { getTierEntityArtworkSource } from '@/features/tierlist/lib/tierlistPreviewUtils';
-import {
-  CHARACTER_ENTITY_TYPE,
-} from '@/shared/lib/catalogEntities';
 
 export function TierListCreateToolbar({
   category,
+  children,
   coverFileInputRef,
   coverImageUrl,
   coverStageRef,
@@ -29,21 +26,20 @@ export function TierListCreateToolbar({
   draftCoverImageOffsetY,
   draftCoverPreviewStyle,
   draftCoverStageCropRect,
-  entityType,
   hasPendingCoverFrameChanges,
   isAudienceSwitching,
   isCharacterMode,
   isCoverEditorOpen,
-  isLoading,
+  isSignedIn,
   isSaving,
   isSongMode,
+  isTextMode,
   isYoutubeMode,
   isSubmittingCustomVideo,
   isUploadingCover,
   isUploadingPoolItems,
   minimumRequired,
   onCustomVideoDraftChange,
-  onCatalogEntityTypeChange,
   onCategoryChange,
   onCloseCoverEditor,
   onCreateCustomVideo,
@@ -74,6 +70,15 @@ export function TierListCreateToolbar({
   templateDesc,
   templateName,
 }) {
+  const location = useLocation();
+  const remaining = Math.max(0, minimumRequired - selectedItems.length);
+  const isBusy = isSaving || isUploadingCover || isUploadingPoolItems || isSubmittingCustomVideo;
+  const signInLink = (
+    <Link to="/login" state={{ from: location }}>
+      {pick('เข้าสู่ระบบเพื่ออัปโหลดรูป', 'Sign in to upload images')}
+    </Link>
+  );
+
   const renderYoutubeStatusBadge = (status) => {
     const normalized = ['ready', 'limited', 'blocked'].includes(String(status || '').toLowerCase())
       ? String(status).toLowerCase()
@@ -185,15 +190,23 @@ export function TierListCreateToolbar({
   };
 
   return (
-    <section className="container tierlist-create-toolbar-shell tierlist-create-rail">
-      <div className="tierlist-toolbar glass-heavy tierlist-create-toolbar">
+    <>
+      <section className="container tierlist-create-stage" id="tierlist-create-items" aria-labelledby="tierlist-create-items-heading" tabIndex={-1}>
+        <div className="tierlist-create-stage-head">
+          <h2 id="tierlist-create-items-heading">{pick('เพิ่มรายการ', 'Add items')}</h2>
+          <a href="#tierlist-create-details">
+            {pick('ดูรายการที่เลือก', 'Review selections')}
+            <span className="tierlist-create-review-count">{selectedItems.length}</span>
+            <ArrowDown size={16} aria-hidden="true" />
+          </a>
+        </div>
         <div className="tierlist-create-audience-row" role="group" aria-label={pick('โหมดคอนเทนต์', 'Audience mode')}>
           <button
             type="button"
             className={`tierlist-create-audience-pill${!showAdult ? ' is-active' : ''}`}
             onClick={() => onSwitchAudienceMode(false)}
             aria-pressed={!showAdult}
-            disabled={isAudienceSwitching}
+            disabled={isAudienceSwitching || isBusy}
           >
             {pick('ทั่วไป', 'General')}
           </button>
@@ -202,79 +215,22 @@ export function TierListCreateToolbar({
             className={`tierlist-create-audience-pill${showAdult ? ' is-active' : ''}`}
             onClick={() => onSwitchAudienceMode(true)}
             aria-pressed={showAdult}
-            disabled={isAudienceSwitching}
+            disabled={isAudienceSwitching || isBusy}
           >
             18+
           </button>
           <span className="tierlist-create-audience-note">
             {showAdult
-              ? pick('ตอนนี้ manhwa 18+ จะถูกดึงตรงตามโหมดผู้ใหญ่', '18+ manhwa is now fetched through the adult catalog mode.')
-              : pick('ตอนนี้จะแสดงเฉพาะคอนเทนต์ทั่วไป', 'General-only catalog is active right now.')}
+              ? pick('กำลังใช้แคตตาล็อก 18+', '18+ catalog')
+              : pick('กำลังใช้แคตตาล็อกทั่วไป', 'General catalog')}
           </span>
         </div>
 
-        <label className="tierlist-field">
-          <span>{pick('ชื่อเทมเพลต', 'Template name')}</span>
-          <input
-            value={templateName}
-            onChange={(event) => onTemplateNameChange(event.target.value)}
-            placeholder={pick('เช่น Best Romance 2026', 'e.g. Best Romance 2026')}
-          />
-        </label>
-
-        <label className="tierlist-field">
-          <span>{pick('คำอธิบาย', 'Description')}</span>
-          <input
-            value={templateDesc}
-            onChange={(event) => onTemplateDescChange(event.target.value)}
-            placeholder={pick('อธิบายสั้น ๆ ว่าเทมเพลตนี้เหมาะกับอะไร', 'Add a short description for this template')}
-          />
-        </label>
-
-        <div className="tierlist-create-external-panel glass-heavy">
-          <div className="tierlist-create-external-head">
-            <strong>{pick('อัปโหลดรูป', 'Upload Images')}</strong>
-            <span>{pick('อัปโหลดไฟล์สำหรับหน้าปกและรูปใน pool ได้เลย โดยไม่ต้องตั้งชื่อเอง', 'Upload files for the cover and pool items without naming them manually')}</span>
-          </div>
-          <div className="tierlist-create-external-grid">
-            <label className="tierlist-field tierlist-create-upload-field">
-              <span>{pick('รูปหน้าปก', 'Cover image')}</span>
-              <label className={`tierlist-upload-button${isUploadingCover ? ' is-uploading' : ''}`}>
-                <input
-                  ref={coverFileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={onUploadCover}
-                  disabled={isUploadingCover || isSaving}
-                />
-                <span>{isUploadingCover ? pick('กำลังอัปโหลด...', 'Uploading...') : pick('เลือกรูปหน้าปก', 'Choose cover image')}</span>
-              </label>
-              <small>{coverImageUrl ? pick('อัปโหลดแล้ว พร้อมใช้เป็นหน้าปก', 'Uploaded and ready as the cover') : pick('ใช้รูปเดียวสำหรับหน้าปกเทมเพลต', 'Use a single image as the template cover')}</small>
-            </label>
-            <label className="tierlist-field tierlist-create-upload-field">
-              <span>{pick('รูปสำหรับ pool', 'Pool images')}</span>
-              <label className={`tierlist-upload-button${isUploadingPoolItems ? ' is-uploading' : ''}`}>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={onUploadPoolItems}
-                  disabled={isUploadingPoolItems || isSaving}
-                />
-                <span>{isUploadingPoolItems ? pick('กำลังอัปโหลด...', 'Uploading...') : pick('เลือกรูปหลายไฟล์', 'Choose multiple images')}</span>
-              </label>
-              <small>{pick('ระบบจะเพิ่มเข้าพูลให้อัตโนมัติ', 'Files will be added to the pool automatically')}</small>
-            </label>
-          </div>
-          <div className="tierlist-create-external-status">
-            <span className="tierlist-chip">{coverImageUrl ? pick('มีหน้าปกแล้ว', 'Cover ready') : pick('ยังไม่มีหน้าปก', 'No cover yet')}</span>
-            <span className="tierlist-chip">{pick(`${customItemsCount} รายการข้างนอก`, `${customItemsCount} external items`)}</span>
-          </div>
           {isYoutubeMode ? (
             <div className="tierlist-create-video-link-panel">
               <div className="tierlist-create-external-head">
-                <strong>{pick('เพิ่มลิงก์ YouTube / เพลย์ลิสต์', 'Add YouTube Link / Playlist')}</strong>
-                <span>{pick('วางลิงก์วิดีโอหรือเพลย์ลิสต์ YouTube ระบบจะนำเข้าทุกวิดีโอที่ดึงได้และเช็กสถานะพร้อมเล่น จำกัด หรือบล็อก', 'Paste a YouTube video or playlist link. The app imports every fetched video and checks ready, limited, or blocked status.')}</span>
+                <strong>{pick('นำเข้าจาก YouTube', 'Import from YouTube')}</strong>
+                <span>{pick('ตรวจวิดีโอหรือเพลย์ลิสต์ก่อนเพิ่มเข้ารายการ', 'Preview a video or playlist before adding it.')}</span>
               </div>
               <div className="tierlist-create-video-link-grid">
                 <label className="tierlist-field">
@@ -282,10 +238,11 @@ export function TierListCreateToolbar({
                   <input
                     value={customVideoDraft.url}
                     onChange={(event) => onCustomVideoDraftChange('url', event.target.value)}
-                    placeholder="https://www.youtube.com/watch?v=..."
+                    type="url"
+                    placeholder="https://youtu.be/…"
                     disabled={isSubmittingCustomVideo || isSaving}
                   />
-                  <small>{pick('รองรับ watch, youtu.be, shorts, live และ playlist/list', 'Supports watch, youtu.be, shorts, live, and playlist/list URLs')}</small>
+                  <small>{pick('รองรับวิดีโอ Shorts ไลฟ์ และเพลย์ลิสต์', 'Supports videos, Shorts, live streams, and playlists.')}</small>
                 </label>
               </div>
               <div className="tierlist-toolbar-actions">
@@ -306,14 +263,75 @@ export function TierListCreateToolbar({
                 </Button>
               </div>
               {customVideoError ? (
-                <div className="tierlist-youtube-alert is-warning">
-                  <AlertTriangle size={15} />
+                <div className="tierlist-youtube-alert is-warning" role="alert">
+                  <AlertTriangle size={15} aria-hidden="true" />
                   <span>{customVideoError}</span>
                 </div>
               ) : null}
               {renderYoutubePreview()}
             </div>
           ) : null}
+          <details className="tierlist-create-item-tools">
+            <summary><ImagePlus size={17} aria-hidden="true" /> {pick('เพิ่มรูปจากเครื่อง', 'Add images from your device')}</summary>
+            {isSignedIn ? (
+              <label className={`tierlist-upload-button${isUploadingPoolItems ? ' is-uploading' : ''}`}>
+                <input type="file" accept="image/*" multiple onChange={onUploadPoolItems} disabled={isBusy} />
+                <span>{isUploadingPoolItems ? pick('กำลังอัปโหลด...', 'Uploading...') : pick('เลือกรูปได้หลายไฟล์', 'Choose images')}</span>
+              </label>
+            ) : signInLink}
+          </details>
+          {children}
+        </section>
+
+        <section className="container tierlist-create-stage" id="tierlist-create-details" aria-labelledby="tierlist-create-details-heading" tabIndex={-1}>
+          <h2 id="tierlist-create-details-heading">{pick('ตั้งค่าและสร้าง', 'Review and create')}</h2>
+          <div className="tierlist-create-review">
+            <TierListCreateSelectedPoolSummary
+              customItemsCount={customItemsCount}
+              getArtworkSource={getTierEntityArtworkSource}
+              getDisplayName={getDisplayName}
+              getMetaLine={getMetaLine}
+              onRemoveSelectedPoolItem={onRemoveSelectedPoolItem}
+              pick={pick}
+              selectedItems={selectedItems}
+            />
+            <div className="tierlist-create-details-form">
+              <label className="tierlist-field">
+                <span>{pick('ชื่อเทมเพลต', 'Template name')}</span>
+                <input
+                  value={templateName}
+                  onChange={(event) => onTemplateNameChange(event.target.value)}
+                  placeholder={pick('เช่น อนิเมะที่ชอบ', 'e.g. Anime favorites')}
+                  disabled={isSaving}
+                />
+              </label>
+              <label className="tierlist-field">
+                <span>{pick('คำอธิบาย (ไม่บังคับ)', 'Description (optional)')}</span>
+                <textarea value={templateDesc} onChange={(event) => onTemplateDescChange(event.target.value)} rows={3} disabled={isSaving} />
+              </label>
+              {!isSongMode && !isTextMode && (
+                <label className="tierlist-field">
+                  <span>{pick('หมวดหมู่', 'Category')}</span>
+                  <select value={category} onChange={(event) => onCategoryChange(event.target.value)} disabled={isSaving}>
+                    {CREATE_CATEGORY_OPTIONS
+                      .filter((option) => !isCharacterMode || option.value !== 'anime')
+                      .map((option) => (
+                        <option key={option.value} value={option.value}>{getTierCategoryLabel(option.value, pick)}</option>
+                      ))}
+                  </select>
+                </label>
+              )}
+              <div className="tierlist-create-cover-field">
+                <strong>{pick('รูปหน้าปก (ไม่บังคับ)', 'Cover image (optional)')}</strong>
+                {isSignedIn ? (
+                  <label className={`tierlist-upload-button${isUploadingCover ? ' is-uploading' : ''}`}>
+                    <input ref={coverFileInputRef} type="file" accept="image/*" onChange={onUploadCover} disabled={isBusy} />
+                    <span>{isUploadingCover ? pick('กำลังอัปโหลด...', 'Uploading...') : pick('เลือกรูปหน้าปก', 'Choose cover image')}</span>
+                  </label>
+                ) : signInLink}
+              </div>
+            </div>
+          </div>
           <TierListCreateCoverEditorPanel
             coverFileInputRef={coverFileInputRef}
             coverImageUrl={coverImageUrl}
@@ -340,58 +358,26 @@ export function TierListCreateToolbar({
             onSaveCoverPreviewFrame={onSaveCoverPreviewFrame}
             pick={pick}
           />
-          <TierListCreateSelectedPoolSummary
-            customItemsCount={customItemsCount}
-            getArtworkSource={getTierEntityArtworkSource}
-            getDisplayName={getDisplayName}
-            getMetaLine={getMetaLine}
-            onRemoveSelectedPoolItem={onRemoveSelectedPoolItem}
-            pick={pick}
-            selectedItems={selectedItems}
-          />
-        </div>
-
-        {!isSongMode ? (
-          <label className="tierlist-field">
-            <span>{pick('หมวดหมู่', 'Category')}</span>
-            <select
-              value={category}
-              onChange={(event) => onCategoryChange(event.target.value)}
+          <div className="tierlist-create-submit">
+            <p id="tierlist-create-submit-status" role="status">
+              {remaining > 0
+                ? pick(`เพิ่มอีก ${remaining} รายการเพื่อเริ่มจัดอันดับ`, `Add ${remaining} more to start ranking.`)
+                : hasPendingCoverFrameChanges
+                  ? pick('บันทึกการครอปหน้าปกก่อนสร้าง', 'Save your cover crop before creating.')
+                  : pick('พร้อมสร้างเทมเพลตและเริ่มจัดอันดับ', 'Ready to create the template and start ranking.')}
+            </p>
+            <Button
+              variant="primary"
+              onClick={onCreate}
+              disabled={isBusy || remaining > 0 || hasPendingCoverFrameChanges}
+              aria-describedby="tierlist-create-submit-status"
             >
-              {CREATE_CATEGORY_OPTIONS
-                .filter((option) => !isCharacterMode || option.value !== 'anime')
-                .map((option) => (
-                  <option key={option.value} value={option.value}>{getTierCategoryLabel(option.value, pick)}</option>
-                ))}
-            </select>
-          </label>
-        ) : null}
-
-        <label className="tierlist-field">
-          <span>{pick('แคตตาล็อก', 'Catalog')}</span>
-          <select
-            value={entityType}
-            onChange={(event) => onCatalogEntityTypeChange(event.target.value)}
-          >
-            {ENTITY_TYPE_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>{getEntityTypeLabel(option.value, pick)}</option>
-            ))}
-          </select>
-        </label>
-
-        <div className="tierlist-toolbar-actions">
-          <Link className="btn btn-ghost btn-sm" to="/tierlist">{pick('กลับไปหน้ารวม', 'Back to Browse')}</Link>
-          <Button
-            variant="primary"
-            onClick={onCreate}
-            disabled={isLoading || isSaving || selectedItems.length < minimumRequired}
-          >
-            {isSaving
-              ? pick('กำลังสร้าง...', 'Creating...')
-              : `${pick('สร้างและเล่น', 'Create & Play')}${selectedItems.length > 0 ? ` (${selectedItems.length})` : ''}`}
-          </Button>
-        </div>
-      </div>
-    </section>
+              {isSaving
+                ? pick('กำลังสร้าง...', 'Creating...')
+                : pick('สร้างและจัดอันดับ', 'Create and rank')}
+            </Button>
+          </div>
+      </section>
+    </>
   );
 }

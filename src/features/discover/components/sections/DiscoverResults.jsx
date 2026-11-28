@@ -4,8 +4,8 @@ import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { Button } from '@/shared/components/ui/Button';
 import { EmptyState } from '@/shared/components/ui/EmptyState';
 import { ErrorState } from '@/shared/components/ui/ErrorState';
-import { SkeletonGrid } from '@/shared/components/ui/SkeletonGrid';
 import { DiscoverSection } from '../DiscoverSection';
+import { EntityGridSkeleton } from '../EntityGridSkeleton';
 import { DiscoverTitleCard } from '../DiscoverTitleCard';
 import { DiscoverPostCard } from '../DiscoverPostCard';
 import { DiscoverProfileCard } from '../DiscoverProfileCard';
@@ -177,7 +177,7 @@ export function DiscoverResults({
           action={makeSectionAction('titles', 'discover.viewAllTitles')}
           isLoading={loading.titles}
           error={error.titles}
-          onRetry={onRetry}
+          onRetry={() => onRetry('titles')}
           hasItems={titles.length > 0}
           emptyTitle={t('discover.noResults')}
           emptyMessage={t('discover.noResultsHint')}
@@ -194,7 +194,7 @@ export function DiscoverResults({
           action={makeSectionAction('posts', 'discover.viewAllPosts')}
           isLoading={loading.posts}
           error={error.posts}
-          onRetry={onRetry}
+          onRetry={() => onRetry('posts')}
           hasItems={posts.length > 0}
           emptyTitle={t('discover.postsEmptyTitle')}
           emptyMessage={t('discover.postsEmptyHint')}
@@ -210,7 +210,7 @@ export function DiscoverResults({
           action={makeSectionAction('people', 'discover.viewAllPeople')}
           isLoading={loading.people}
           error={error.people}
-          onRetry={onRetry}
+          onRetry={() => onRetry('people')}
           hasItems={profiles.length > 0}
           emptyTitle={t('discover.peopleEmptyTitle')}
           emptyMessage={t('discover.peopleEmptyHint')}
@@ -226,7 +226,7 @@ export function DiscoverResults({
           action={makeSectionAction('tierlists', 'discover.viewAllTierlists')}
           isLoading={loading.tierlists}
           error={error.tierlists}
-          onRetry={onRetry}
+          onRetry={() => onRetry('tierlists')}
           hasItems={tierlists.length > 0}
           emptyTitle={t('discover.tierlistsEmptyTitle')}
           emptyMessage={t('discover.tierlistsEmptyHint')}
@@ -240,8 +240,8 @@ export function DiscoverResults({
   }
 
   if (scope === 'titles') {
-    if (error.titles) return <ErrorState message={error.titles} onRetry={onRetry} />;
-    if (loading.titles) return <SkeletonGrid />;
+    if (error.titles) return <ErrorState message={error.titles} onRetry={() => onRetry('titles')} />;
+    if (loading.titles) return <EntityGridSkeleton variant="titles" />;
 
     if (titles.length === 0) {
       return (
@@ -276,7 +276,7 @@ export function DiscoverResults({
         subtitle={t('discover.postsSectionSubtitle', { count: posts.length })}
         isLoading={loading.posts}
         error={error.posts}
-        onRetry={onRetry}
+        onRetry={() => onRetry('posts')}
         hasItems={posts.length > 0}
         emptyTitle={t('discover.postsEmptyTitle')}
         emptyMessage={t('discover.postsEmptyHint')}
@@ -295,7 +295,7 @@ export function DiscoverResults({
         subtitle={t('discover.peopleSectionSubtitle', { count: profiles.length })}
         isLoading={loading.people}
         error={error.people}
-        onRetry={onRetry}
+        onRetry={() => onRetry('people')}
         hasItems={profiles.length > 0}
         emptyTitle={t('discover.peopleEmptyTitle')}
         emptyMessage={t('discover.peopleEmptyHint')}
@@ -314,7 +314,7 @@ export function DiscoverResults({
         subtitle={t('discover.tierlistsSectionSubtitle', { count: tierlists.length })}
         isLoading={loading.tierlists}
         error={error.tierlists}
-        onRetry={onRetry}
+        onRetry={() => onRetry('tierlists')}
         hasItems={tierlists.length > 0}
         emptyTitle={t('discover.tierlistsEmptyTitle')}
         emptyMessage={t('discover.tierlistsEmptyHint')}

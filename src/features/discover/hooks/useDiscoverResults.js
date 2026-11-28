@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { listTitles, getCacheInfo, clearTitlesCache } from '../lib/recommend';
 import { clearEntitySearchCache, searchPosts, searchProfiles, searchTierlists } from '../api/entitySearchApi';
@@ -24,6 +24,33 @@ function resolveEntityLimit(scope, query) {
 }
 
 const INITIAL_TITLE_STATE = { items: [], total: 0, totalPages: 1, page: 1 };
+const SECTION_ERROR_KEYS = {
+  titles: 'discover.discoverCatalogError',
+  posts: 'discover.postsLoadError',
+  people: 'discover.peopleLoadError',
+  tierlists: 'discover.tierlistsLoadError',
+};
+const TITLES_REQUEST_TIMEOUT_MS = 10_000;
+
+async function loadTitles(options, signal) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal.aborted) abort();
+  signal.addEventListener('abort', abort, { once: true });
+  let timeout;
+  const deadline = new Promise((_, reject) => {
+    timeout = window.setTimeout(() => {
+      reject(new Error('Discover title request timed out'));
+      abort();
+    }, TITLES_REQUEST_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([listTitles({ ...options, signal: controller.signal }), deadline]);
+  } finally {
+    window.clearTimeout(timeout);
+    signal.removeEventListener('abort', abort);
+  }
+}
 
 function createEmptyTitleState(page) {
   return {
@@ -32,8 +59,10 @@ function createEmptyTitleState(page) {
   };
 }
 
-function buildErrorMessage(result, fallbackMessage) {
-  return result.error?.message || fallbackMessage || '';
+function buildErrorMessage(result, fallbackMessage, offlineMessage) {
+  if (result.data !== undefined || result.isFetching) return '';
+  if (result.isPaused) return offlineMessage;
+  return result.isError ? fallbackMessage : '';
 }
 
 export function useDiscoverResults({
@@ -67,12 +96,13 @@ export function useDiscoverResults({
 
   const titlePageSize = debouncedParams.scope === 'titles' ? TITLE_PAGE_SIZE : TITLE_PREVIEW_SIZE;
   const entityLimit = resolveEntityLimit(debouncedParams.scope, debouncedParams.query);
+  const isNewestSort = debouncedParams.sortBy === 'year';
 
   const queryResults = useQueries({
     queries: [
       {
         queryKey: ['discover', 'titles', debouncedParams, showAdult],
-        queryFn: () => listTitles({
+        queryFn: ({ signal }) => loadTitles({
           type: debouncedParams.titleType,
           query: debouncedParams.query,
           tag: debouncedParams.tag,
@@ -80,29 +110,28 @@ export function useDiscoverResults({
           page: debouncedParams.scope === 'titles' ? debouncedParams.page : 1,
           pageSize: titlePageSize,
           showAdult,
-        }),
-        placeholderData: (previousData) => previousData,
-        staleTime: 2 * 60_000,
+        }, signal),
+        staleTime: isNewestSort ? 0 : 2 * 60_000,
+        refetchOnMount: isNewestSort,
+        refetchOnWindowFocus: isNewestSort,
         gcTime: 15 * 60_000,
+        retry: 1,
       },
       {
         queryKey: ['discover', 'posts', debouncedParams.query, entityLimit, showAdult],
         queryFn: () => searchPosts({ query: debouncedParams.query, limit: entityLimit, showAdult }),
-        placeholderData: (previousData) => previousData,
         staleTime: 60_000,
         gcTime: 10 * 60_000,
       },
       {
         queryKey: ['discover', 'profiles', debouncedParams.query, entityLimit],
         queryFn: () => searchProfiles({ query: debouncedParams.query, limit: entityLimit }),
-        placeholderData: (previousData) => previousData,
         staleTime: 60_000,
         gcTime: 10 * 60_000,
       },
       {
         queryKey: ['discover', 'tierlists', debouncedParams.query, userId || 'anon', entityLimit],
         queryFn: () => searchTierlists({ query: debouncedParams.query, userId, limit: entityLimit }),
-        placeholderData: (previousData) => previousData,
         staleTime: 60_000,
         gcTime: 10 * 60_000,
       },
@@ -129,19 +158,14 @@ export function useDiscoverResults({
   const profiles = profilesQuery.data || [];
   const tierlists = tierlistsQuery.data || [];
 
-  const loading = useMemo(() => ({
-    titles: titlesQuery.isPending && !titlesQuery.data,
-    posts: postsQuery.isPending && !postsQuery.data,
-    people: profilesQuery.isPending && !profilesQuery.data,
-    tierlists: tierlistsQuery.isPending && !tierlistsQuery.data,
-  }), [postsQuery.data, postsQuery.isPending, profilesQuery.data, profilesQuery.isPending, tierlistsQuery.data, tierlistsQuery.isPending, titlesQuery.data, titlesQuery.isPending]);
-
-  const error = useMemo(() => ({
-    titles: buildErrorMessage(titlesQuery, t('discover.discoverCatalogError')),
-    posts: buildErrorMessage(postsQuery, t('discover.postsLoadError')),
-    people: buildErrorMessage(profilesQuery, t('discover.peopleLoadError')),
-    tierlists: buildErrorMessage(tierlistsQuery, t('discover.tierlistsLoadError')),
-  }), [postsQuery, profilesQuery, t, tierlistsQuery, titlesQuery]);
+  const sections = { titles: titlesQuery, posts: postsQuery, people: profilesQuery, tierlists: tierlistsQuery };
+  const offlineMessage = t('discover.offlineResults');
+  const loading = {};
+  const error = {};
+  for (const [section, result] of Object.entries(sections)) {
+    loading[section] = result.isFetching && result.data === undefined;
+    error[section] = buildErrorMessage(result, t(SECTION_ERROR_KEYS[section]), offlineMessage);
+  }
 
   return {
     titlesState,
@@ -151,7 +175,7 @@ export function useDiscoverResults({
     loading,
     error,
     catalogInfo,
-    retry: () => Promise.all(queryResults.map((result) => result.refetch())),
+    retry: (section) => sections[section].refetch(),
   };
 }
 

@@ -3529,3 +3529,22 @@ a .exec-kpi-card {
   .exec-risk-section { flex-direction: column; }
   .exec-ops-grid { grid-template-columns: 1fr; }
 }
+.admin-fetch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+  align-items: start;
+  gap: var(--space-5);
+}
+
+.admin-fetch-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  position: sticky;
+  top: calc(var(--header-height) + 1rem);
+}
+
+@media (max-width: 900px) {
+  .admin-fetch-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-fetch-controls { position: static; }
+}

@@ -1,4 +1,8 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 const ANILIST_API_URL = 'https://graphql.anilist.co';
+const REQUEST_INTERVAL_MS = 2200;
+let nextRequestAt = 0;
 
 const MEDIA_QUERY = `
   query DiscoverMedia(
@@ -9,9 +13,14 @@ const MEDIA_QUERY = `
     $isAdult: Boolean
     $formatIn: [MediaFormat!]
     $status: MediaStatus
+    $statusIn: [MediaStatus]
+    $idIn: [Int]
+    $startDateAfter: FuzzyDateInt
+    $startDateBefore: FuzzyDateInt
     $countryOfOrigin: CountryCode
     $averageScoreGreater: Int
     $popularityGreater: Int
+    $includePeople: Boolean!
   ) {
     Page(page: $page, perPage: $perPage) {
       pageInfo {
@@ -24,6 +33,10 @@ const MEDIA_QUERY = `
         isAdult: $isAdult
         format_in: $formatIn
         status: $status
+        status_in: $statusIn
+        id_in: $idIn
+        startDate_greater: $startDateAfter
+        startDate_lesser: $startDateBefore
         countryOfOrigin: $countryOfOrigin
         averageScore_greater: $averageScoreGreater
         popularity_greater: $popularityGreater
@@ -90,7 +103,7 @@ const MEDIA_QUERY = `
           timeUntilAiring
           episode
         }
-        characters(sort: ROLE, perPage: 12) {
+        characters(sort: ROLE, perPage: 12) @include(if: $includePeople) {
           edges {
             role
             node {
@@ -105,7 +118,7 @@ const MEDIA_QUERY = `
             }
           }
         }
-        staff(perPage: 8) {
+        staff(perPage: 8) @include(if: $includePeople) {
           edges {
             role
             node {
@@ -128,35 +141,35 @@ export async function fetchAniListPage({
   isAdult = false,
   formatIn,
   status,
+  statusIn,
+  idIn,
+  startDateAfter,
+  startDateBefore,
   countryOfOrigin,
   averageScoreGreater,
   popularityGreater,
+  includePeople = true,
 }) {
+  const requestAt = Math.max(Date.now(), nextRequestAt);
+  nextRequestAt = requestAt + REQUEST_INTERVAL_MS;
+  if (requestAt > Date.now()) await sleep(requestAt - Date.now());
+
   const response = await fetch(ANILIST_API_URL, {
     method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      accept: 'application/json',
-    },
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
       query: MEDIA_QUERY,
       variables: {
-        page,
-        perPage,
-        type,
-        sort,
-        isAdult,
-        formatIn,
-        status,
-        countryOfOrigin,
-        averageScoreGreater,
-        popularityGreater,
+        page, perPage, type, sort, isAdult, formatIn, status, statusIn, idIn,
+        startDateAfter, startDateBefore, countryOfOrigin, averageScoreGreater, popularityGreater, includePeople,
       },
     }),
+    signal: AbortSignal.timeout(20_000),
   });
 
   if (!response.ok) {
-    throw new Error(`AniList request failed with ${response.status}`);
+    const retryAfter = response.headers.get('retry-after');
+    throw new Error(`AniList request failed (HTTP ${response.status})${retryAfter ? `. Retry-After: ${retryAfter}` : ''}`);
   }
 
   const json = await response.json();
@@ -164,5 +177,9 @@ export async function fetchAniListPage({
     throw new Error(json.errors.map((error) => error.message).join('; '));
   }
 
-  return json.data.Page;
+  const result = json.data?.Page;
+  if (!Array.isArray(result?.media) || typeof result.pageInfo?.hasNextPage !== 'boolean') {
+    throw new Error('AniList returned an invalid page');
+  }
+  return result;
 }

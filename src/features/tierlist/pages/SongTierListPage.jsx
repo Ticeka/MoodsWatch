@@ -105,7 +105,7 @@ export function SongTierListPage() {
     [songs]
   );
 
-  const _titleName = sourceTitle ? getCatalogEntityName(sourceTitle) : titleSlug;
+  const titleName = sourceTitle ? getCatalogEntityName(sourceTitle) : titleSlug;
 
   if (!tierList) {
     return (
@@ -133,18 +133,18 @@ export function SongTierListPage() {
   return (
     <div className="tierlist-play-page">
       <div className="container tierlist-play-topbar">
-        <div className="tierlist-play-topbar-left">
-          <Link className="btn btn-ghost btn-sm" to="/tierlist/songs">
-            <ChevronLeft size={14} /> {pick('เทียร์ลิสต์เพลง', 'Song Tier Lists')}
-          </Link>
+        <Link className="btn btn-ghost btn-sm" to="/tierlist/songs">
+          <ChevronLeft size={16} aria-hidden="true" /> {pick('เทียร์ลิสต์เพลง', 'Song tier lists')}
+        </Link>
+        <Link className="tierlist-song-source" to={`/title/${titleSlug}`}>
           <span className="tierlist-by-line">
-            <Music size={12} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />
-            {pick('เทียร์ลิสต์เพลง', 'Song Tierlist')}
+            <Music size={15} aria-hidden="true" /> {titleName}
           </span>
-        </div>
+        </Link>
       </div>
 
       <TierListEditor
+        key={tierList.id}
         tierList={tierList}
         setTierList={setTierList}
         titleById={titleById}

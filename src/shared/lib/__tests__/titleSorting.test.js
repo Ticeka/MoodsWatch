@@ -70,6 +70,22 @@ describe('sortTitlesCollection', () => {
     expect(result.map((t) => t.id)).toEqual([2, 3, 1]);
   });
 
+  it('sorts titles from the same year by known release date before score', () => {
+    const titles = [
+      makeTitle({ id: 1, start_date: '2020-01-01', score: 95 }),
+      makeTitle({ id: 2, start_date: '2020-11-15', score: 70 }),
+      makeTitle({ id: 3, start_date: null, score: 99 }),
+    ];
+    expect(sortTitlesCollection(titles, 'year').map((title) => title.id)).toEqual([2, 1, 3]);
+  });
+
+  it('uses date added for records from the same year with no release date', () => {
+    const titles = [
+      makeTitle({ id: 1, created_at: '2026-05-01T12:00:00+00:00', score: 95 }),
+      makeTitle({ id: 2, created_at: '2026-11-15T12:00:00+00:00', score: 70 }),
+    ];
+    expect(sortTitlesCollection(titles, 'year').map((title) => title.id)).toEqual([2, 1]);
+  });
   it('sorts by title A-Z using title_th first, falls back to title_en', () => {
     const titles = [
       makeTitle({ id: 1, title_th: 'ค้างคาว', title_en: 'Bat' }),

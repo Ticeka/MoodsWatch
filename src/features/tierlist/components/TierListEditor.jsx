@@ -1,6 +1,9 @@
 import React, { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
   Download,
   GripVertical,
   Layers,
@@ -10,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  Settings2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -26,6 +30,7 @@ import {
   saveTierList,
 } from '@/features/tierlist/lib/tierlistStore';
 import {
+  getDisplayName,
   getThemeSongSummary,
 } from '@/features/tierlist/lib/tierlistLabels';
 import { Button } from '@/shared/components/ui/Button';
@@ -40,6 +45,7 @@ import {
 } from '@/shared/lib/catalogEntities';
 import { getTitleArtwork } from '@/shared/lib/titleArtwork';
 import { buildTitlePersonRouteId, buildTitleRouteSlug } from '@/features/titles/lib/titlePeople';
+import '../styles/TierListEditor.css';
 
 const EXPORT_TILE_W = 90;
 const EXPORT_TILE_H = 120;
@@ -90,18 +96,19 @@ function drawCoverImage(ctx, img, x, y, w, h) {
   ctx.drawImage(img, Math.round(sx), Math.round(sy), Math.round(sw), Math.round(sh), x, y, w, h);
 }
 
-export function TierListEditor({ tierList, setTierList, titleById, query, setQuery, pick, readOnly = false }) {
+export function TierListEditor({ tierList, setTierList, titleById, query, setQuery, pick, readOnly = false, savingBlocked = false, onSavingChange }) {
   const { user } = useAuth();
   const [saveState, setSaveState] = useState('idle');
   const [saveMessage, setSaveMessage] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
+  const [isSavingRanking, setIsSavingRanking] = useState(false);
+  const isSaving = isSavingRanking || savingBlocked;
   const [highlightPool, setHighlightPool] = useState(false);
   const [isPoolPinned, setIsPoolPinned] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isPresentationMode, setIsPresentationMode] = useState(false);
-  const [isToolbarCollapsed, setIsToolbarCollapsed] = useState(false);
-  const [isToolbarExpanded, setIsToolbarExpanded] = useState(true);
-  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [selectedTitleId, setSelectedTitleId] = useState(null);
+  const [moveDestination, setMoveDestination] = useState('');
+  const [moveAnnouncement, setMoveAnnouncement] = useState('');
   const [dragState, setDragState] = useState(null);
   const [dragTarget, setDragTarget] = useState(null);
   const [rowDragState, setRowDragState] = useState(null);
@@ -109,6 +116,9 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
   const [activeSong, setActiveSong] = useState(null);
   const [isSongModalOpen, setIsSongModalOpen] = useState(false);
   const boardRef = useRef(null);
+  const destinationRef = useRef(null);
+  const presentationExitRef = useRef(null);
+  const presentationTriggerRef = useRef(null);
   const dragStateRef = useRef(null);
   const rowDragStateRef = useRef(null);
   const sampleEntity = titleById.values().next().value;
@@ -117,6 +127,30 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
     || normalizedEntityType === YOUTUBE_ENTITY_TYPE
     || isThemeSongEntity(sampleEntity);
   const normalizedPoolQuery = useMemo(() => String(query || '').trim().toLowerCase(), [query]);
+  const rankedCount = tierList.rows.reduce((count, row) => count + row.titleIds.length, 0);
+  const totalCount = rankedCount + tierList.poolTitleIds.length;
+  const selectedEntity = !readOnly && titleById.get(selectedTitleId);
+  const selectedRow = selectedEntity ? tierList.rows.find((row) => row.titleIds.includes(selectedTitleId)) : null;
+  const selectedInPool = selectedEntity && tierList.poolTitleIds.includes(selectedTitleId);
+  const activeSelection = selectedRow || selectedInPool ? selectedEntity : null;
+  const poolLabel = isSongTierList ? pick('เพลงที่ยังไม่จัดอันดับ', 'Unranked songs') : pick('รายการที่ยังไม่จัดอันดับ', 'Unranked items');
+
+  useEffect(() => {
+    if (!isPresentationMode) return undefined;
+    const trigger = presentationTriggerRef.current;
+    presentationExitRef.current?.focus();
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setIsPresentationMode(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleEscape);
+      trigger?.focus();
+    };
+  }, [isPresentationMode]);
 
   useEffect(() => {
     dragStateRef.current = dragState;
@@ -146,7 +180,7 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
   }, [activeSong?.id, isSongTierList, tierList.poolTitleIds, tierList.rows, titleById]);
 
   const beginPointerDrag = (event, payload) => {
-    if (readOnly) {
+    if (readOnly || isSaving) {
       return;
     }
     const tile = event.currentTarget;
@@ -154,6 +188,7 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
 
     event.preventDefault();
 
+    setSelectedTitleId(null);
     setDragState({
       ...payload,
       x: event.clientX,
@@ -168,7 +203,7 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
   };
 
   const beginRowPointerDrag = (event, payload) => {
-    if (readOnly) {
+    if (readOnly || isSaving) {
       return;
     }
 
@@ -477,7 +512,7 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
     return tierList.poolTitleIds.filter((titleId) => {
       const title = titleById.get(Number(titleId));
       if (!title) return false;
-      const haystack = [title.title_th, title.title_en, title.title_native, title.sourceTitleName, title.slug]
+      const haystack = [getDisplayName(title), title.title_th, title.title_en, title.title_native, title.sourceTitleName, title.artist_name, title.slug]
         .map((entry) => String(entry || '').toLowerCase())
         .join(' ');
       return haystack.includes(normalizedPoolQuery);
@@ -492,8 +527,11 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
   );
 
   const persist = async (nextTierList) => {
-    setIsSaving(true);
+    if (isSaving) return;
+    onSavingChange?.(true);
+    setIsSavingRanking(true);
     setSaveState('idle');
+    setSaveMessage('');
 
     try {
       const savedLibrary = await saveTierList(nextTierList, null, { userId: user?.id || null });
@@ -507,21 +545,10 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
       setSaveMessage(error?.message || pick('บันทึกไม่สำเร็จ', 'Save failed'));
       toast.error(error?.message || pick('บันทึกไม่สำเร็จ', 'Save failed'));
     } finally {
-      setIsSaving(false);
+      setIsSavingRanking(false);
+      onSavingChange?.(false);
     }
   };
-
-  useEffect(() => {
-    if (saveState !== 'success') {
-      return undefined;
-    }
-
-    const timeout = window.setTimeout(() => {
-      setSaveState('idle');
-    }, 2200);
-
-    return () => window.clearTimeout(timeout);
-  }, [saveState]);
 
   useEffect(() => {
     if (!highlightPool) {
@@ -534,32 +561,6 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
 
     return () => window.clearTimeout(timeout);
   }, [highlightPool]);
-
-  useEffect(() => {
-    const handleScroll = () => {
-      if (window.innerWidth > 768) {
-        setIsToolbarCollapsed(false);
-        setIsToolbarExpanded(true);
-        setIsMobileViewport(false);
-        return;
-      }
-      setIsMobileViewport(true);
-      const collapsed = window.scrollY > 180;
-      setIsToolbarCollapsed(collapsed);
-      if (!collapsed) {
-        setIsToolbarExpanded(true);
-      }
-    };
-
-    handleScroll();
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('resize', handleScroll);
-
-    return () => {
-      window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', handleScroll);
-    };
-  }, []);
 
   const resetRows = () => {
     if (readOnly) return;
@@ -614,13 +615,13 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
       ctx.fillRect(0, 0, canvasW, canvasH);
 
       // Header
-      ctx.fillStyle = '#18182a';
+      ctx.fillStyle = '#35212a';
       ctx.fillRect(0, 0, canvasW, EXPORT_HEADER_H);
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 15px system-ui, sans-serif';
+      ctx.font = 'bold 15px "Noto Sans Thai", system-ui, sans-serif';
       ctx.textBaseline = 'middle';
-      ctx.fillText(tierList.title || 'Tier List', 12, EXPORT_HEADER_H / 2);
-      ctx.fillStyle = '#666680';
+      ctx.fillText(tierList.title || 'Tier List', 12, EXPORT_HEADER_H / 2, canvasW - 94);
+      ctx.fillStyle = '#f3dce5';
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'right';
       ctx.fillText(BRAND_NAME, canvasW - 12, EXPORT_HEADER_H / 2);
@@ -634,7 +635,7 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
         const entity = titleById.get(id);
         if (!entity) return;
         const src = getTitleArtwork(entity);
-        if (!src || src.startsWith('/') || imageCache.has(src)) return;
+        if (!src || imageCache.has(src)) return;
         const img = await loadImageForCanvas(src);
         if (img) imageCache.set(src, img);
       }));
@@ -649,24 +650,32 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
         ctx.fillRect(0, rowY, EXPORT_LABEL_W, EXPORT_TILE_H);
         ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 14px system-ui, sans-serif';
+        ctx.font = 'bold 14px "Noto Sans Thai", system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const label = row.label || '';
-        ctx.fillText(label, EXPORT_LABEL_W / 2, rowY + EXPORT_TILE_H / 2);
+        ctx.fillText(label, EXPORT_LABEL_W / 2, rowY + EXPORT_TILE_H / 2, EXPORT_LABEL_W - 12);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'alphabetic';
 
         // Image tiles
         row.titleIds.forEach((id, imgIndex) => {
           const tileX = EXPORT_LABEL_W + imgIndex * EXPORT_TILE_W + (imgIndex + 1) * EXPORT_GAP;
-          ctx.fillStyle = '#1e1e2a';
+          ctx.fillStyle = '#f8eee9';
           ctx.fillRect(tileX, rowY, EXPORT_TILE_W, EXPORT_TILE_H);
           const entity = titleById.get(Number(id));
           if (entity) {
             const src = getTitleArtwork(entity);
             const img = imageCache.get(src);
-            if (img) drawCoverImage(ctx, img, tileX, rowY, EXPORT_TILE_W, EXPORT_TILE_H);
+            if (img) {
+              drawCoverImage(ctx, img, tileX, rowY, EXPORT_TILE_W, EXPORT_TILE_H);
+            } else {
+              ctx.fillStyle = '#35212a';
+              ctx.font = '600 12px "Noto Sans Thai", system-ui, sans-serif';
+              ctx.textAlign = 'center';
+              ctx.fillText(getDisplayName(entity), tileX + EXPORT_TILE_W / 2, rowY + EXPORT_TILE_H / 2, EXPORT_TILE_W - 10);
+              ctx.textAlign = 'left';
+            }
           }
         });
       });
@@ -761,7 +770,41 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
     window.open(detailPath, '_blank', 'noopener,noreferrer');
   };
 
-  const toolbarCompact = isMobileViewport && isToolbarCollapsed && !isToolbarExpanded;
+  const selectItem = (entity, fromKeyboard) => {
+    const id = Number(entity.id);
+    const nextId = selectedTitleId === id ? null : id;
+    setSelectedTitleId(nextId);
+    setMoveDestination('');
+    if (isSongTierList && nextId !== null) setActiveSong(entity);
+    if (fromKeyboard && nextId !== null) {
+      window.requestAnimationFrame(() => destinationRef.current?.focus());
+    }
+  };
+
+  const moveSelectedItem = (event) => {
+    event.preventDefault();
+    if (!activeSelection || !moveDestination || isSaving) return;
+    const movingWithinRow = moveDestination === 'start' || moveDestination === 'end';
+    const targetRow = movingWithinRow ? selectedRow : tierList.rows.find((row) => row.id === moveDestination);
+    if (!targetRow && moveDestination !== 'pool') return;
+    const fromRowId = selectedRow?.id || '';
+    const position = moveDestination === 'start' ? 0 : null;
+    setTierList((current) => moveTitle(current, selectedTitleId, fromRowId, targetRow?.id || '', position));
+    setMoveDestination('');
+    setSaveState('idle');
+    setSaveMessage('');
+    setMoveAnnouncement(pick(
+      `ย้าย ${getDisplayName(activeSelection)} ไปยัง ${targetRow?.label || poolLabel}`,
+      `Moved ${getDisplayName(activeSelection)} to ${targetRow?.label || poolLabel}`,
+    ));
+    destinationRef.current?.focus();
+  };
+
+  const reorderRow = (rowId, targetIndex) => {
+    setTierList((current) => moveTierRow(current, rowId, targetIndex));
+    setSaveState('idle');
+    setSaveMessage('');
+  };
 
   const statusClass = saveState === 'success' ? 'is-success' : saveState === 'error' ? 'is-error' : '';
   const dragOverRowId = dragTarget?.type === 'row' ? dragTarget.rowId : null;
@@ -773,148 +816,97 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
   return (
     <section className={`container tiermaker-editor ${isPresentationMode ? 'is-presentation' : ''} ${dragState ? 'is-pointer-dragging' : ''} ${readOnly ? 'is-readonly' : ''}`}>
 
-      {/* Sticky toolbar */}
-      <section className={[
-        'tiermaker-toolbar glass-heavy',
-        toolbarCompact ? 'is-collapsed' : '',
-        isSaving ? 'is-saving' : '',
-        saveState === 'success' ? 'is-saved' : '',
-      ].filter(Boolean).join(' ')}>
-
-        {/* Mobile: toggle button */}
-        <div className="tiermaker-toolbar-compact-toggle">
-          <Button variant="ghost" size="sm" onClick={() => setIsToolbarExpanded((c) => !c)}>
-            {toolbarCompact ? pick('แสดงตัวควบคุม', 'Show Controls') : pick('ซ่อนตัวควบคุม', 'Hide Controls')}
-          </Button>
+      <header className="tiermaker-toolbar">
+        <div className="tiermaker-heading">
+          <h1>{tierList.title || pick('เทียร์ลิสต์ของฉัน', 'My tier list')}</h1>
+          <p>
+            {pick(`จัดอันดับแล้ว ${rankedCount} จาก ${totalCount} รายการ`, `${rankedCount} of ${totalCount} items ranked`)}
+            <span className="tiermaker-visibility">{tierList.isPublic ? pick('สาธารณะ', 'Public') : pick('ส่วนตัว', 'Private')}</span>
+          </p>
         </div>
-
-        {/* Tier list name */}
-        <div className="tiermaker-toolbar-title">
-          <input
-            type="text"
-            value={tierList.title}
-            placeholder={pick('ชื่อเทียร์ลิสต์', 'Tier list name')}
-            readOnly={readOnly}
-            onChange={(event) => {
-              if (readOnly) return;
-              setTierList((current) => ({ ...current, title: event.target.value }));
-              setSaveState('idle');
-              setSaveMessage('');
-            }}
-          />
-        </div>
-
-        {/* Search pool */}
-        <div className="tiermaker-toolbar-search">
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={pick('ค้นหาในพูล...', 'Search pool...')}
-            aria-label={pick('ค้นหาในพูล', 'Search pool')}
-          />
-          {query ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setQuery('')}
-              aria-label={pick('ล้างการค้นหาในพูล', 'Clear pool search')}
-              title={pick('ล้างการค้นหา', 'Clear search')}
-            >
-              <X size={14} />
+        <div className="tiermaker-toolbar-actions">
+          {!readOnly && (
+            <Button variant="outline" size="sm" icon={<Plus size={16} />} onClick={handleAddRow} disabled={isSaving}>
+              {pick('เพิ่มระดับ', 'Add tier')}
             </Button>
-          ) : null}
+          )}
+          <details className="tiermaker-tools">
+            <summary>{pick('เครื่องมือ', 'Tools')} <ChevronDown size={15} aria-hidden="true" /></summary>
+            <div className="tiermaker-tool-menu">
+              {!readOnly && (
+                <label className="tiermaker-toolbar-title">
+                  <span>{pick('ชื่อเทียร์ลิสต์', 'Tier list name')}</span>
+                  <input
+                    type="text"
+                    value={tierList.title}
+                    placeholder={pick('ชื่อเทียร์ลิสต์', 'Tier list name')}
+                    disabled={isSaving}
+                    onChange={(event) => {
+                      setTierList((current) => ({ ...current, title: event.target.value }));
+                      setSaveState('idle');
+                      setSaveMessage('');
+                    }}
+                  />
+                </label>
+              )}
+              <Button ref={presentationTriggerRef} variant="ghost" size="sm" icon={<Monitor size={16} />} onClick={handleTogglePresentation}>
+                {pick('นำเสนอ', 'Present')}
+              </Button>
+              <Button variant="ghost" size="sm" icon={<Download size={16} />} onClick={handleDownload} disabled={isExporting}>
+                {isExporting ? pick('กำลังส่งออก…', 'Exporting…') : pick('ดาวน์โหลดรูป', 'Download image')}
+              </Button>
+              <Button variant="ghost" size="sm" icon={<Layers size={16} />} onClick={handleTogglePin} aria-pressed={isPoolPinned}>
+                {isPoolPinned ? pick('เลิกปักหมุดคลัง', 'Unpin items') : pick('ปักหมุดคลัง', 'Pin items')}
+              </Button>
+              {!readOnly && (
+                <Button variant="ghost" size="sm" icon={<RotateCcw size={16} />} onClick={resetRows} disabled={isSaving || !rankedCount}>
+                  {pick('ย้ายทั้งหมดกลับคลัง', 'Return all to unranked')}
+                </Button>
+              )}
+            </div>
+          </details>
         </div>
+      </header>
 
-        <div className="tiermaker-toolbar-sep" />
-
-        {/* Action buttons */}
-        <div className="tiermaker-toolbar-actions" role="group" aria-label={pick('การกระทำของตัวแก้ไขเทียร์ลิสต์', 'Tier list editor actions')}>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<RotateCcw size={14} />}
-            onClick={resetRows}
-            disabled={isSaving || readOnly}
-            title={pick('รีเซ็ตทุกแถว', 'Reset all rows')}
-          >
-            {pick('รีเซ็ต', 'Reset')}
+      {isPresentationMode && (
+        <div className="tiermaker-presentation-controls">
+          <Button ref={presentationExitRef} variant="outline" size="sm" icon={<X size={16} />} onClick={handleTogglePresentation}>
+            {pick('ออกจากโหมดนำเสนอ', 'Exit presentation')}
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Plus size={14} />}
-            onClick={handleAddRow}
-            disabled={readOnly}
-            title={pick('เพิ่มแถว', 'Add row')}
-          >
-            {pick('แถว', 'Row')}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Download size={14} />}
-            onClick={handleDownload}
-            disabled={isExporting}
-            title={pick('ดาวน์โหลดรูปภาพ', 'Download image')}
-          >
-            {isExporting ? '...' : pick('IMG', 'IMG')}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Layers size={14} />}
-            onClick={handleTogglePin}
-            title={isPoolPinned ? pick('เลิกปักหมุดพูล', 'Unpin pool') : pick('ปักหมุดพูล', 'Pin pool')}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={<Monitor size={14} />}
-            onClick={handleTogglePresentation}
-            title={isPresentationMode ? pick('ออกจากโหมดพรีเซนต์', 'Exit presentation') : pick('โหมดพรีเซนต์', 'Presentation mode')}
-          />
         </div>
+      )}
 
-        {saveState !== 'idle' && (
-          <span className={`tiermaker-toolbar-status ${statusClass}`}>
-            {saveState === 'success'
-              ? saveMessage || pick('บันทึกแล้ว', 'Saved')
-              : saveMessage || pick('บันทึกไม่สำเร็จ', 'Save failed')}
-          </span>
-        )}
-      </section>
-
-      {!readOnly ? (
-        <section className={`tiermaker-savebar glass-heavy ${isSaving ? 'is-saving' : ''} ${statusClass}`}>
-          <div className="tiermaker-savebar-copy">
-            <strong>{pick('บันทึกเมื่อจัดเสร็จแล้ว', 'Save when you finish arranging')}</strong>
-            <span>
-              {saveState === 'success'
-                ? saveMessage || pick('บันทึกล่าสุดเรียบร้อยแล้ว', 'Latest changes are saved')
-                : saveState === 'error'
-                  ? saveMessage || pick('บันทึกไม่สำเร็จ ลองอีกครั้งได้เลย', 'Save failed. Please try again.')
-                  : pick('การลากจัดอันดับจะยังไม่ถูกบันทึกจนกว่าจะกดปุ่มนี้', 'Your ranking changes will not be saved until you press this button.')}
-            </span>
-          </div>
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<Save size={14} />}
-            onClick={handleSave}
-            disabled={isSaving}
+      <p className="visually-hidden" role="status">{moveAnnouncement}</p>
+      {activeSelection && !isPresentationMode && (
+        <form className="tiermaker-move" onSubmit={moveSelectedItem}>
+          <strong>{getDisplayName(activeSelection)}</strong>
+          <select
+            ref={destinationRef}
+            aria-label={pick('ย้ายไประดับ', 'Move to tier')}
+            value={moveDestination}
+            onChange={(event) => setMoveDestination(event.target.value)}
           >
-            {isSaving ? pick('กำลังบันทึก...', 'Saving...') : pick('บันทึกการจัดอันดับ', 'Save Ranking')}
-          </Button>
-        </section>
-      ) : null}
+            <option value="" disabled>{pick('เลือกระดับ', 'Choose tier')}</option>
+            {selectedRow && <option value="pool">{poolLabel}</option>}
+            {selectedRow?.titleIds.length > 1 && (
+              <optgroup label={pick('จัดลำดับในระดับเดิม', 'Reorder within this tier')}>
+                <option value="start">{pick('ย้ายไปหน้าสุด', 'Move to start')}</option>
+                <option value="end">{pick('ย้ายไปท้ายสุด', 'Move to end')}</option>
+              </optgroup>
+            )}
+            {tierList.rows.filter((row) => row.id !== selectedRow?.id).map((row) => (
+              <option key={row.id} value={row.id}>{row.label || pick('ไม่มีชื่อ', 'Untitled tier')}</option>
+            ))}
+          </select>
+          <Button type="submit" size="sm" disabled={!moveDestination || isSaving}>{pick('ย้าย', 'Move')}</Button>
+          <Button type="button" size="sm" variant="ghost" icon={<X size={16} />} onClick={() => setSelectedTitleId(null)} aria-label={pick('ยกเลิกการเลือก', 'Clear selection')} />
+        </form>
+      )}
 
       {/* Board */}
       {isSongTierList ? (
         <section className="tiermaker-song-preview glass-heavy" aria-label={pick('ตัวอย่างเพลงที่เลือก', 'Selected song preview')}>
           <div className="tiermaker-song-preview-copy">
-            <small className="tierlist-chip">{pick('โหมดจัดอันดับเพลง', 'Song tierlist mode')}</small>
             <strong>{activeSong?.song_title || activeSong?.title_en || pick('เลือกเพลงจากการ์ดด้านล่าง', 'Pick a song tile to preview')}</strong>
             <p>
               {activeSong
@@ -938,190 +930,226 @@ export function TierListEditor({ tierList, setTierList, titleById, query, setQue
             >
               {pick('เปิดเพลง', 'Play song')}
             </Button>
-            <span className="tiermaker-song-preview-hint">
-              {pick('เพิ่ม tier ได้จากปุ่มด้านบน แล้วลากเพลงลงแต่ละช่องได้เลย', 'Create tiers from the toolbar, then drag songs into each slot.')}
-            </span>
           </div>
         </section>
       ) : null}
-      <div className="tiermaker-export-board">
-        <div className="tiermaker-export-head">
-          <strong>{tierList.title}</strong>
-          <span>{pick(`จัดอันดับด้วย ${BRAND_NAME} เทียร์ลิสต์`, `Ranked with ${BRAND_NAME} Tier List`)}</span>
-        </div>
-        <div className="tiermaker-board" ref={boardRef}>
-          {tierList.rows.map((row, index) => (
-            <article
-              key={row.id}
-              data-row-id={row.id}
-              className={[
-                'tiermaker-row',
-                row.titleIds.length === 0 ? 'is-empty' : 'has-items',
-                dragOverRowId === row.id ? 'is-drag-over' : '',
-                rowDragState?.rowId === row.id ? 'is-row-dragging' : '',
-                rowDragInsertIndex === index ? 'is-row-insert-before' : '',
-                rowDragInsertIndex === index + 1 ? 'is-row-insert-after' : '',
-              ].filter(Boolean).join(' ')}
-            >
-              {/* Colored label */}
-              <div
-                className="tiermaker-label"
-                style={{ background: row.color || TIER_COLORS[index % TIER_COLORS.length] }}
-              >
-                {!readOnly ? (
-                  <button
-                    type="button"
-                    className="tiermaker-row-handle"
-                    onPointerDown={(event) => beginRowPointerDrag(event, { rowId: row.id, index })}
-                    aria-label={pick('ลากเพื่อจัดลำดับแถว Tier', 'Drag to reorder tier row')}
-                    title={pick('ลากเพื่อจัดลำดับแถว Tier', 'Drag to reorder tier row')}
-                  >
-                    <GripVertical size={14} />
-                  </button>
-                ) : null}
+      <div className="tiermaker-workspace">
+        {/* Image pool */}
+        <aside
+          data-drop-pool="true"
+          className={[
+            'tiermaker-pool',
+            isPoolPinned ? 'is-pinned' : '',
+            highlightPool ? 'is-highlighted' : '',
+            isDragOverPool ? 'is-drag-over' : '',
+          ].filter(Boolean).join(' ')}
+        >
+          <div className="tiermaker-pool-head">
+            <h2>{poolLabel}</h2>
+            <span role="status">{visiblePoolEntities.length}</span>
+          </div>
+          {tierList.poolTitleIds.length > 0 && (
+            <div className="tiermaker-pool-controls">
+              <div className="tiermaker-toolbar-search">
                 <input
-                  type="text"
-                  aria-label={pick('ป้ายชื่อ Tier', 'Tier label')}
-                  value={row.label}
-                  readOnly={readOnly}
-                  onChange={(event) => {
-                    if (readOnly) return;
-                    const nextLabel = event.target.value;
-                    setTierList((current) => ({
-                      ...current,
-                      rows: current.rows.map((entry) => (
-                        entry.id === row.id ? { ...entry, label: nextLabel } : entry
-                      )),
-                    }));
-                    setSaveState('idle');
-                    setSaveMessage('');
-                  }}
+                  type="search"
+                  aria-label={pick('ค้นหารายการที่ยังไม่จัดอันดับ', 'Search unranked items')}
+                  placeholder={pick('ค้นหารายการ', 'Find an item')}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
                 />
+                {query && (
+                  <Button type="button" size="sm" variant="ghost" icon={<X size={15} />} aria-label={pick('ล้างคำค้น', 'Clear search')} onClick={() => setQuery('')} />
+                )}
               </div>
-              {/* Actions revealed on row hover; floats outside the label */}
-              <div className="tiermaker-label-actions">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<Palette size={12} />}
-                  onClick={() => cycleRowColor(row.id, row.color, index)}
-                  disabled={readOnly}
-                  title={pick('เปลี่ยนสี', 'Change color')}
+              {!readOnly && <p>{pick('แตะรายการเพื่อเลือกระดับ หรือลากไปวางบนกระดาน', 'Select an item and choose a tier, or drag it onto the board.')}</p>}
+            </div>
+          )}
+          <div className="tiermaker-pool-rail">
+            {filteredPoolIds.length === 0 ? (
+              <p className="tierlist-pool-state">
+                {normalizedPoolQuery
+                  ? (isSongTierList ? pick('ไม่พบเพลงที่ตรงกับคำค้น', 'No songs match this search') : pick('ไม่พบรูปที่ตรงกับคำค้น', 'No images match this search'))
+                  : (totalCount ? pick('จัดอันดับครบทุกรายการแล้ว', 'All items are ranked') : pick('ยังไม่มีรายการในคลัง', 'No items in this list'))}
+              </p>
+            ) : visiblePoolEntities.length === 0 ? (
+              <p className="tierlist-pool-state">
+                {isSongTierList
+                  ? pick('ยังโหลดข้อมูลเพลงไม่ครบ ลองรีเฟรชอีกครั้ง', 'Song data is not ready yet. Try refreshing.')
+                  : pick('ยังโหลดข้อมูลรูปไม่ครบ ลองรีเฟรชอีกครั้ง', 'Image data is not ready yet. Try refreshing.')}
+              </p>
+            ) : (
+              visiblePoolEntities.map((title, index) => (
+                <TierTitleCard
+                  key={title.id}
+                  title={title}
+                  pick={pick}
+                  fromIndex={index}
+                  isDragging={dragState?.titleId === Number(title.id) && dragState?.fromRowId === '' && dragState?.fromIndex === index}
+                  onPointerDragStart={readOnly ? null : beginPointerDrag}
+                  onPreviewSong={isSongTierList ? handlePreviewSong : null}
+                  onOpenDetail={handleOpenPoolDetail}
+                  onSelect={readOnly || isSaving ? null : selectItem}
+                  isSelected={activeSelection?.id === title.id}
                 />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<RotateCcw size={12} />}
-                  onClick={() => resetRow(row.id)}
-                  disabled={readOnly || row.titleIds.length === 0}
-                  title={pick('ล้างแถว', 'Clear row')}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon={<Trash2 size={12} />}
-                  onClick={() => {
-                    if (readOnly) return;
-                    setTierList((current) => removeTierRow(current, row.id));
-                    setSaveState('idle');
-                    setSaveMessage('');
-                  }}
-                  disabled={readOnly || tierList.rows.length <= 1}
-                  title={pick('ลบแถว', 'Remove row')}
-                />
-              </div>
+              ))
+            )}
+          </div>
+        </aside>
 
-              {/* Drop zone */}
-              <div className={`tiermaker-dropzone ${row.titleIds.length === 0 ? 'is-empty' : ''}`}>
-                {row.titleIds.length === 0
-                  ? <span className="tierlist-empty-row">{pick('วางตรงนี้', 'Drop here')}</span>
-                  : row.titleIds
-                    .map((id) => titleById.get(Number(id)))
-                    .filter(Boolean)
-                    .flatMap((title, titleIndex, arr) => {
-                      const nodes = [
-                        <button
-                          key={`slot-${row.id}-${title.id}-${titleIndex}`}
-                          className={`tiermaker-insert-slot${dragTarget?.type === 'row' && dragTarget.rowId === row.id && dragTarget.insertIndex === titleIndex ? ' is-active' : ''}`}
-                          type="button"
-                          data-row-id={row.id}
-                          data-insert-index={titleIndex}
-                          aria-label={pick('แทรกตรงนี้', 'Insert here')}
-                        />,
-                        <TierTitleCard
-                          key={title.id}
-                          title={title}
-                          fromRowId={row.id}
-                          fromIndex={titleIndex}
-                          eager
-                          isDragging={dragState?.titleId === Number(title.id) && dragState?.fromRowId === row.id && dragState?.fromIndex === titleIndex}
-                          onPointerDragStart={readOnly ? null : beginPointerDrag}
-                          onPreviewSong={isSongTierList ? handlePreviewSong : null}
-                        />,
-                      ];
-                      if (titleIndex === arr.length - 1) {
-                        nodes.push(
-                          <button
-                            key={`slot-end-${row.id}`}
-                            className={`tiermaker-insert-slot${dragTarget?.type === 'row' && dragTarget.rowId === row.id && dragTarget.insertIndex === arr.length ? ' is-active' : ''}`}
-                            type="button"
+        <div className="tiermaker-export-board">
+          <div className="tiermaker-export-head">
+            <h2>{pick('กระดานจัดอันดับ', 'Ranking board')}</h2>
+            <span>{pick(`${tierList.rows.length} ระดับ`, `${tierList.rows.length} tiers`)}</span>
+          </div>
+          <div className="tiermaker-board" ref={boardRef}>
+            {tierList.rows.map((row, index) => (
+              <article
+                key={row.id}
+                data-row-id={row.id}
+                className={[
+                  'tiermaker-row',
+                  row.titleIds.length === 0 ? 'is-empty' : 'has-items',
+                  dragOverRowId === row.id ? 'is-drag-over' : '',
+                  rowDragState?.rowId === row.id ? 'is-row-dragging' : '',
+                  rowDragInsertIndex === index ? 'is-row-insert-before' : '',
+                  rowDragInsertIndex === index + 1 ? 'is-row-insert-after' : '',
+                ].filter(Boolean).join(' ')}
+              >
+                {/* Colored label */}
+                <div
+                  className="tiermaker-label"
+                  style={{ '--tier-row-color': row.color || TIER_COLORS[index % TIER_COLORS.length] }}
+                >
+                  {!readOnly ? (
+                    <button
+                      type="button"
+                      className="tiermaker-row-handle"
+                      onPointerDown={(event) => beginRowPointerDrag(event, { rowId: row.id, index })}
+                      tabIndex={-1}
+                      disabled={isSaving}
+                      aria-label={pick('ลากเพื่อจัดลำดับแถว Tier', 'Drag to reorder tier row')}
+                      title={pick('ลากเพื่อจัดลำดับแถว Tier', 'Drag to reorder tier row')}
+                    >
+                      <GripVertical size={14} />
+                    </button>
+                  ) : null}
+                  <input
+                    type="text"
+                    aria-label={pick(`ชื่อระดับ ${index + 1}`, `Tier ${index + 1} name`)}
+                    value={row.label}
+                  readOnly={readOnly || isPresentationMode}
+                  tabIndex={readOnly || isPresentationMode ? -1 : undefined}
+                    disabled={isSaving}
+                    onChange={(event) => {
+                      if (readOnly) return;
+                      const nextLabel = event.target.value;
+                      setTierList((current) => ({
+                        ...current,
+                        rows: current.rows.map((entry) => (
+                          entry.id === row.id ? { ...entry, label: nextLabel } : entry
+                        )),
+                      }));
+                      setSaveState('idle');
+                      setSaveMessage('');
+                    }}
+                  />
+                  {!readOnly && (
+                    <details className="tiermaker-row-tools">
+                      <summary aria-label={pick(`ตัวเลือกระดับ ${row.label}`, `Options for tier ${row.label}`)}>
+                        <Settings2 size={15} aria-hidden="true" />
+                      </summary>
+                      <div className="tiermaker-tool-menu">
+                        <Button variant="ghost" size="sm" icon={<ArrowUp size={14} />} disabled={!index || isSaving} onClick={() => reorderRow(row.id, index - 1)}>
+                          {pick('เลื่อนขึ้น', 'Move up')}
+                        </Button>
+                        <Button variant="ghost" size="sm" icon={<ArrowDown size={14} />} disabled={index === tierList.rows.length - 1 || isSaving} onClick={() => reorderRow(row.id, index + 2)}>
+                          {pick('เลื่อนลง', 'Move down')}
+                        </Button>
+                        <Button variant="ghost" size="sm" icon={<Palette size={14} />} onClick={() => cycleRowColor(row.id, row.color, index)} disabled={isSaving}>
+                          {pick('เปลี่ยนสี', 'Change color')}
+                        </Button>
+                        <Button variant="ghost" size="sm" icon={<RotateCcw size={14} />} onClick={() => resetRow(row.id)} disabled={isSaving || !row.titleIds.length}>
+                          {pick('ย้ายรายการกลับคลัง', 'Return items to unranked')}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<Trash2 size={14} />}
+                          onClick={() => {
+                            setTierList((current) => removeTierRow(current, row.id));
+                            setSaveState('idle');
+                            setSaveMessage('');
+                          }}
+                          disabled={isSaving || tierList.rows.length <= 1}
+                        >
+                          {pick('ลบระดับ', 'Remove tier')}
+                        </Button>
+                      </div>
+                    </details>
+                  )}
+                </div>
+
+                {/* Drop zone */}
+                <div className={`tiermaker-dropzone ${row.titleIds.length === 0 ? 'is-empty' : ''}`}>
+                  {row.titleIds.length === 0
+                    ? <span className="tierlist-empty-row">{readOnly ? pick('ยังไม่มีรายการ', 'No items') : pick('วางรายการที่นี่', 'Drop items here')}</span>
+                    : row.titleIds
+                      .map((id) => titleById.get(Number(id)))
+                      .filter(Boolean)
+                      .flatMap((title, titleIndex, arr) => {
+                        const nodes = [
+                          <span
+                            key={`slot-${row.id}-${title.id}-${titleIndex}`}
+                            className={`tiermaker-insert-slot${dragTarget?.type === 'row' && dragTarget.rowId === row.id && dragTarget.insertIndex === titleIndex ? ' is-active' : ''}`}
                             data-row-id={row.id}
-                            data-insert-index={arr.length}
-                            aria-label={pick('แทรกท้ายแถว', 'Insert at end')}
-                          />
-                        );
-                      }
-                      return nodes;
-                    })}
-              </div>
-            </article>
-          ))}
+                            data-insert-index={titleIndex}
+                            aria-hidden="true"
+                          />,
+                          <TierTitleCard
+                            key={title.id}
+                            title={title}
+                            pick={pick}
+                            fromRowId={row.id}
+                            fromIndex={titleIndex}
+                            eager
+                            isDragging={dragState?.titleId === Number(title.id) && dragState?.fromRowId === row.id && dragState?.fromIndex === titleIndex}
+                          onPointerDragStart={readOnly || isPresentationMode ? null : beginPointerDrag}
+                            onPreviewSong={isSongTierList ? handlePreviewSong : null}
+                            onSelect={readOnly || isSaving || isPresentationMode ? null : selectItem}
+                            isSelected={activeSelection?.id === title.id}
+                          />,
+                        ];
+                        if (titleIndex === arr.length - 1) {
+                          nodes.push(
+                            <span
+                              key={`slot-end-${row.id}`}
+                              className={`tiermaker-insert-slot${dragTarget?.type === 'row' && dragTarget.rowId === row.id && dragTarget.insertIndex === arr.length ? ' is-active' : ''}`}
+                              data-row-id={row.id}
+                              data-insert-index={arr.length}
+                              aria-hidden="true"
+                            />
+                          );
+                        }
+                        return nodes;
+                      })}
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Image pool */}
-      <aside
-        data-drop-pool="true"
-        className={[
-          'tiermaker-pool glass-heavy',
-          isPoolPinned ? 'is-pinned' : '',
-          highlightPool ? 'is-highlighted' : '',
-          isDragOverPool ? 'is-drag-over' : '',
-        ].filter(Boolean).join(' ')}
-      >
-        <div className="tiermaker-pool-head">
-          <h2><Layers size={13} /> {isSongTierList ? pick('คลังเพลง', 'Song Pool') : pick('คลังรูป', 'Image Pool')}</h2>
-          <span>{visiblePoolEntities.length}</span>
+      {!readOnly && !isPresentationMode && (
+        <div className="tiermaker-savebar">
+          <span className={`tiermaker-toolbar-status ${statusClass}`} role="status">
+            {saveMessage || pick('กดบันทึกเพื่อเก็บการเปลี่ยนแปลง', 'Save to keep your changes')}
+          </span>
+          <Button variant="primary" size="sm" icon={<Save size={16} />} onClick={handleSave} disabled={isSaving}>
+            {isSaving ? pick('กำลังบันทึก…', 'Saving…') : pick('บันทึกอันดับ', 'Save ranking')}
+          </Button>
         </div>
-        <div className="tiermaker-pool-rail">
-          {filteredPoolIds.length === 0 ? (
-            <p className="tierlist-pool-state">
-              {normalizedPoolQuery
-                ? (isSongTierList ? pick('ไม่พบเพลงที่ตรงกับคำค้น', 'No songs match this search') : pick('ไม่พบรูปที่ตรงกับคำค้น', 'No images match this search'))
-                : (isSongTierList ? pick('จัดอันดับเพลงทั้งหมดแล้ว', 'All songs ranked!') : pick('จัดอันดับรูปทั้งหมดแล้ว', 'All images ranked!'))}
-            </p>
-          ) : visiblePoolEntities.length === 0 ? (
-            <p className="tierlist-pool-state">
-              {isSongTierList
-                ? pick('ยังโหลดข้อมูลเพลงไม่ครบ ลองรีเฟรชอีกครั้ง', 'Song data is not ready yet. Try refreshing.')
-                : pick('ยังโหลดข้อมูลรูปไม่ครบ ลองรีเฟรชอีกครั้ง', 'Image data is not ready yet. Try refreshing.')}
-            </p>
-          ) : (
-            visiblePoolEntities.map((title, index) => (
-              <TierTitleCard
-                key={title.id}
-                title={title}
-                fromIndex={index}
-                eager
-                isDragging={dragState?.titleId === Number(title.id) && dragState?.fromRowId === '' && dragState?.fromIndex === index}
-                onPointerDragStart={readOnly ? null : beginPointerDrag}
-                onPreviewSong={isSongTierList ? handlePreviewSong : null}
-                onOpenDetail={handleOpenPoolDetail}
-              />
-            ))
-          )}
-        </div>
-      </aside>
+      )}
 
       {dragState && dragPreviewTitle && (
         <div

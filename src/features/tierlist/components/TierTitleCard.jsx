@@ -11,6 +11,7 @@ import {
 
 export function TierTitleCard({
   title,
+  pick,
   fromRowId = '',
   fromIndex = null,
   eager = false,
@@ -18,28 +19,35 @@ export function TierTitleCard({
   onPointerDragStart = null,
   onPreviewSong = null,
   onOpenDetail = null,
+  onSelect = null,
+  isSelected = false,
 }) {
   const pointerSessionRef = useRef(null);
+  const suppressClickRef = useRef(false);
   const isSong = isThemeSongEntity(title) || isYoutubeEntity(title);
   const isCharacter = isCharacterEntity(title);
   const isText = isTextEntity(title);
   const artworkType = isSong ? 'song' : isCharacter ? 'character' : isText ? 'text' : 'title';
   const canPreviewSong = isSong && title?.video_url && typeof onPreviewSong === 'function';
   const canOpenDetail = typeof onOpenDetail === 'function';
-  const isYouTubeCustom = isSong && title?.isCustomTierItem && (title?.trailer_site === 'youtube' || title?.trailerSite === 'youtube');
-  const entityChip = isYouTubeCustom ? 'YouTube' : (isSong ? 'Theme Song' : (isCharacter ? 'Character' : 'Title'));
+  const titleName = getDisplayName(title);
+  const entityChip = isText
+    ? pick('ข้อความ', 'Text')
+    : isCharacter ? pick('ตัวละคร', 'Character') : pick('เรื่อง', 'Title');
   const cardTitle = canOpenDetail
-    ? `${getDisplayName(title)}\nDouble click to open details`
-    : getDisplayName(title);
+    ? `${titleName}\n${pick('ดับเบิลคลิกเพื่อดูรายละเอียด', 'Double-click to open details')}`
+    : titleName;
+  const playbackLabel = pick(`เล่น ${titleName}`, `Play ${titleName}`);
 
   return (
     <article
-      className={`tiermaker-tile${isDragging ? ' is-dragging-origin' : ''}${canOpenDetail ? ' can-open-detail' : ''}`}
+      className={`tiermaker-tile${isDragging ? ' is-dragging-origin' : ''}${canOpenDetail ? ' can-open-detail' : ''}${isSelected ? ' is-selected' : ''}`}
       title={cardTitle}
       data-tier-tile="true"
       data-artwork-type={artworkType}
       data-tile-size={title?.textTileSize != null ? String(title.textTileSize) : undefined}
       onPointerDown={(event) => {
+        suppressClickRef.current = false;
         if (event.button !== 0 || !onPointerDragStart) {
           return;
         }
@@ -65,6 +73,7 @@ export function TierTitleCard({
         }
 
         session.hasStartedDrag = true;
+        suppressClickRef.current = true;
         event.preventDefault();
         onPointerDragStart(event, {
           titleId: Number(title.id),
@@ -87,10 +96,7 @@ export function TierTitleCard({
         pointerSessionRef.current = null;
       }}
       onClick={(event) => {
-        if (event.detail < 2) {
-          return;
-        }
-        if (!canOpenDetail) {
+        if (event.detail < 2 || !canOpenDetail || suppressClickRef.current) {
           return;
         }
         event.preventDefault();
@@ -99,7 +105,20 @@ export function TierTitleCard({
       }}
     >
       <div className={`tierlist-item-thumb${isSong ? ' is-song' : ''}`}>
-        <ArtworkImage entity={title} alt="" loading={eager ? 'eager' : 'lazy'} />
+        <ArtworkImage entity={title} alt={onSelect || isSong ? '' : titleName} loading={eager ? 'eager' : 'lazy'} />
+        {onSelect && (
+          <button
+            type="button"
+            className="tiermaker-tile-select"
+            aria-label={titleName}
+            aria-pressed={isSelected}
+            onClick={(event) => {
+              if ((event.detail === 0 || !suppressClickRef.current) && event.detail < 2) {
+                onSelect(title, event.detail === 0);
+              }
+            }}
+          />
+        )}
         {!isSong && <span className="tiermaker-entity-chip">{entityChip}</span>}
         {title?.is_adult ? <span className="tiermaker-age-chip">18+</span> : null}
         {isSong ? (
@@ -109,8 +128,8 @@ export function TierTitleCard({
               <button
                 type="button"
                 className="tiermaker-song-play"
-                aria-label={`Play ${getDisplayName(title)}`}
-                title={`Play ${getDisplayName(title)}`}
+                aria-label={playbackLabel}
+                title={playbackLabel}
                 onPointerDown={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
@@ -125,8 +144,8 @@ export function TierTitleCard({
               </button>
             ) : null}
             <div className="tiermaker-song-meta">
-              <strong>{title.song_title || getDisplayName(title)}</strong>
-              <span>{title.artist_name || title.sourceTitleName || 'Theme song'}</span>
+              <strong>{title.song_title || titleName}</strong>
+              <span>{title.artist_name || title.sourceTitleName || pick('เพลงประกอบ', 'Theme song')}</span>
             </div>
           </>
         ) : null}

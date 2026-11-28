@@ -57,7 +57,7 @@ export function TierListManageRankingsSection({
             const maxItems = Math.max(1, ...previewRows.map((row) => row.titleIds.length));
 
             return (
-              <article key={list.id} className="glass-heavy tierlist-manage-card">
+              <article key={list.id} className="tierlist-manage-card">
                 <div className="tierlist-manage-tier-preview">
                   {previewRows.length > 0 ? previewRows.map((row) => {
                     const barPct = Math.max(4, (row.titleIds.length / maxItems) * 100);
@@ -96,43 +96,50 @@ export function TierListManageRankingsSection({
                     </div>
                   ) : null}
                   {isEditing ? (
-                    <div className="tierlist-manage-edit-form">
+                    <form
+                      id={`tierlist-ranking-edit-${list.id}`}
+                      className="tierlist-manage-edit-form"
+                      onSubmit={(event) => { event.preventDefault(); onSaveListMeta(list); }}
+                    >
                       <label className="tierlist-field">
                         <span>{pick('ชื่อลิสต์', 'Ranking name')}</span>
-                        <input value={draftTitle} onChange={(event) => onDraftTitleChange(event.target.value)} />
+                        <input autoFocus required value={draftTitle} onChange={(event) => onDraftTitleChange(event.target.value)} />
                       </label>
                       <label className="tierlist-field">
                         <span>{pick('คำอธิบาย', 'Description')}</span>
-                        <input value={draftDescription} onChange={(event) => onDraftDescriptionChange(event.target.value)} />
+                        <textarea rows={3} value={draftDescription} onChange={(event) => onDraftDescriptionChange(event.target.value)} />
                       </label>
-                    </div>
+                    </form>
                   ) : null}
                   <div className="tierlist-manage-actions">
-                    <Link className="btn btn-primary btn-sm tierlist-manage-action-primary" to={`/tierlist/play/${list.id}`}>
-                      {pick('เปิดแก้ไข', 'Open')}
-                    </Link>
                     {isEditing ? (
                       <div className="tierlist-manage-action-icons">
                         <Button
                           size="sm"
                           variant="primary"
                           className="tierlist-manage-action-primary"
-                          onClick={() => onSaveListMeta(list)}
-                          disabled={isSavingId === `list:${list.id}:edit`}
+                          type="submit"
+                          form={`tierlist-ranking-edit-${list.id}`}
+                          disabled={Boolean(isSavingId)}
                         >
                           {isSavingId === `list:${list.id}:edit` ? pick('บันทึก...', 'Saving...') : pick('บันทึก', 'Save')}
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={onStopEditing}>
+                        <Button size="sm" variant="ghost" disabled={Boolean(isSavingId)} onClick={onStopEditing}>
                           {pick('ยกเลิก', 'Cancel')}
                         </Button>
                       </div>
                     ) : (
                       <div className="tierlist-manage-action-icons">
+                        <Link className="btn btn-primary btn-sm" to={`/tierlist/play/${list.id}`}>
+                          {pick('จัดอันดับต่อ', 'Continue ranking')}
+                        </Link>
                         <Button
                           size="sm"
                           variant="ghost"
-                          title={pick('แก้ไขชื่อ', 'Edit name')}
+                          title={pick('แก้ไขชื่อและคำอธิบาย', 'Edit name & description')}
+                          aria-label={pick('แก้ไขชื่อและคำอธิบาย', 'Edit name and description')}
                           onClick={() => onBeginEditing('list', list)}
+                          disabled={Boolean(isSavingId)}
                         >
                           <Pencil size={14} />
                         </Button>
@@ -141,6 +148,7 @@ export function TierListManageRankingsSection({
                             className="btn btn-ghost btn-sm"
                             to={`/tierlist/template/${sourceTemplate.id}`}
                             title={pick('ดูเทมเพลตต้นทาง', 'View source template')}
+                            aria-label={pick('ดูเทมเพลตต้นทาง', 'View source template')}
                           >
                             <ArrowRight size={14} />
                           </Link>
@@ -149,8 +157,9 @@ export function TierListManageRankingsSection({
                           size="sm"
                           variant="ghost"
                           title={list.isPublic ? pick('ทำเป็นส่วนตัว', 'Make Private') : pick('เผยแพร่', 'Publish')}
+                          aria-label={list.isPublic ? pick('ทำเป็นส่วนตัว', 'Make private') : pick('เผยแพร่', 'Publish')}
                           onClick={() => onToggleListVisibility(list)}
-                          disabled={isSavingId === savingKey}
+                          disabled={Boolean(isSavingId)}
                         >
                           {isSavingId === savingKey ? <Loader2 size={14} className="animate-spin" /> : (list.isPublic ? <EyeOff size={14} /> : <Eye size={14} />)}
                         </Button>
@@ -159,8 +168,9 @@ export function TierListManageRankingsSection({
                           variant="ghost"
                           className="tierlist-manage-icon-danger"
                           title={pick('ลบลิสต์', 'Delete ranking')}
+                          aria-label={pick('ลบลิสต์', 'Delete ranking')}
                           onClick={() => onDeleteList(list)}
-                          disabled={isSavingId === `list:${list.id}:delete`}
+                          disabled={Boolean(isSavingId)}
                         >
                           {isSavingId === `list:${list.id}:delete` ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
                         </Button>

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Layers } from 'lucide-react';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import {
   TierListBrowseContent,
@@ -41,13 +40,13 @@ export function TierListBrowsePage() {
   const entityTypeFilter = searchParams.get('type') || 'all';
   const category = searchParams.get('cat') || 'all';
   const sortBy = searchParams.get('sort') || 'popular';
-  const page = Math.max(1, Number(searchParams.get('page') || '1'));
+  const page = Math.max(1, Math.floor(Number(searchParams.get('page')) || 1));
 
   const updateParams = useCallback((updates) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       Object.entries(updates).forEach(([key, value]) => {
-        if (value === null || value === undefined || value === '' || value === 'all') {
+        if (value === null || value === undefined || value === '') {
           next.delete(key);
         } else {
           next.set(key, String(value));
@@ -64,10 +63,12 @@ export function TierListBrowsePage() {
   const [hydrationRetryKey, setHydrationRetryKey] = useState(0);
   const [browseVisibility, setBrowseVisibility] = useState(() => createEmptyBrowseVisibility());
   const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [ownerProfiles, setOwnerProfiles] = useState(() => new Map());
 
-  useEffect(() => () => {
-    isBrowseMountedRef.current = false;
+  useEffect(() => {
+    isBrowseMountedRef.current = true;
+    return () => { isBrowseMountedRef.current = false; };
   }, []);
 
   useEffect(() => {
@@ -98,19 +99,22 @@ export function TierListBrowsePage() {
         fetchTemplates: false,
         publicListLimit: BROWSE_ENTITY_LIST_LIMIT,
         showAdult,
-      });
+      }).then(
+        (result) => ({ result }),
+        (error) => ({ error }),
+      );
       const fastTemplates = await fastTemplatesPromise;
       if (cancelled) return;
       setLibrary((current) => ({ ...current, templates: fastTemplates }));
       setIsLoading(false);
 
-      const nextLibrary = await libraryPromise;
+      const { result: nextLibrary, error } = await libraryPromise;
       if (cancelled) return;
+      if (error) throw error;
       setLibrary((current) => ({
         ...nextLibrary,
         templates: current.templates,
       }));
-      setIsCatalogHydrating(false);
     }
     load().catch((error) => {
       if (!cancelled) {
@@ -120,7 +124,7 @@ export function TierListBrowsePage() {
       }
     });
     return () => { cancelled = true; };
-  }, [pick, showAdult, user?.id, isAuthLoading]);
+  }, [pick, showAdult, user?.id, isAuthLoading, loadAttempt]);
 
   const publicTemplates = useMemo(
     () => dedupeTierTemplatesByIdentity(
@@ -315,17 +319,14 @@ export function TierListBrowsePage() {
         }
         console.warn('Failed to hydrate tierlist browse previews:', error?.message || error);
         const MAX_HYDRATION_RETRIES = 2;
-        if (pendingBrowseEntryKeysRef.current.size > 0 && hydrationRetryAttemptsRef.current < MAX_HYDRATION_RETRIES) {
+        const outstandingKeys = pendingKeys.filter((key) => pendingBrowseEntryKeysRef.current.delete(key));
+        if (outstandingKeys.length > 0 && hydrationRetryAttemptsRef.current < MAX_HYDRATION_RETRIES) {
           hydrationRetryAttemptsRef.current += 1;
           willRetry = true;
           setHydrationRetryKey((n) => n + 1);
           return;
         }
-        // Max retries reached — mark keys as permanently failed so we stop trying
-        [...pendingBrowseEntryKeysRef.current].forEach((key) => {
-          failedBrowseEntryKeysRef.current.add(key);
-          pendingBrowseEntryKeysRef.current.delete(key);
-        });
+        outstandingKeys.forEach((key) => failedBrowseEntryKeysRef.current.add(key));
       } finally {
         if (!willRetry) {
           if (isBrowseMountedRef.current && browseHydrationEpochRef.current === epoch && pendingBrowseEntryKeysRef.current.size === 0) {
@@ -464,17 +465,6 @@ export function TierListBrowsePage() {
       .filter(Boolean)
   )];
   const hasActiveFilters = entityTypeFilter !== 'all' || category !== 'all' || query.trim().length > 0 || sortBy !== 'popular';
-  const activeTabValue = category !== 'all' ? `cat:${category}` : entityTypeFilter;
-
-  const handleBrowseTabSelect = (tabValue) => {
-    const isEntityTab = tabValue === 'all' || ENTITY_TYPE_OPTIONS.some((option) => option.value === tabValue);
-    if (isEntityTab) {
-      updateParams({ type: tabValue, cat: null });
-    } else if (tabValue.startsWith('cat:')) {
-      updateParams({ cat: tabValue.replace('cat:', '') });
-    }
-  };
-
   const handleBrowseQueryChange = (nextQuery) => {
     updateParams({ q: nextQuery || null });
   };
@@ -489,11 +479,12 @@ export function TierListBrowsePage() {
 
   if (loadError && !isLoading) {
     return (
-      <div className="tierlist-page">
+      <div className="tierlist-page tierlist-hub">
+        <TierListBrowseHeader pick={pick} userId={user?.id} />
         <section className="container tierlist-section">
           <TierListErrorPanel
             message={loadError}
-            onRetry={() => window.location.reload()}
+            onRetry={() => setLoadAttempt((current) => current + 1)}
             backLabel={pick('กลับหน้าแรก', 'Back home')}
             backTo="/"
           />
@@ -503,28 +494,25 @@ export function TierListBrowsePage() {
   }
 
   const tabItems = [
-    { value: 'all', label: pick('ทั้งหมด', 'All'), icon: <Layers size={14} /> },
+    { value: 'all', label: pick('ทุกประเภท', 'All types') },
     ...ENTITY_TYPE_OPTIONS.map((option) => ({ value: option.value, label: getEntityTypeLabel(option.value, pick), icon: null })),
-    ...categoryOptions
-      .filter((cat) => cat !== 'all')
-      .map((cat) => ({ value: `cat:${cat}`, label: getTierCategoryLabel(cat, pick), icon: null })),
   ];
 
   return (
-    <div className="tierlist-page">
+    <div className="tierlist-page tierlist-hub">
       <TierListBrowseHeader
         pick={pick}
         userId={user?.id || null}
+        description={pick('เลือกเทมเพลตเพื่อจัดอันดับ หรือสร้างรายการจากเรื่อง ตัวละคร และเพลงที่คุณชอบ', 'Start from a template or build your own ranking of favorite titles, characters, and songs.')}
       />
 
-      <TierListBrowseTabs
-        activeTabValue={activeTabValue}
-        onSelectTab={handleBrowseTabSelect}
-        tabItems={tabItems}
-      />
-
-      <div className="container tierlist-browse-layout">
+      <div className={`container tierlist-browse-layout${trendingTemplates.length ? ' has-sidebar' : ''}`}>
         <TierListBrowseContent
+          category={category}
+          categoryOptions={categoryOptions.map((value) => ({
+            value,
+            label: value === 'all' ? pick('ทุกหมวดหมู่', 'All categories') : getTierCategoryLabel(value, pick),
+          }))}
           entityMaps={entityMaps}
           filteredTemplatesCount={filteredTemplates.length}
           hasActiveFilters={hasActiveFilters}
@@ -532,9 +520,10 @@ export function TierListBrowsePage() {
           handleRemixList={handleRemixList}
           isCatalogHydrating={isCatalogHydrating}
           isLoading={isLoading}
+          onCategoryChange={(value) => updateParams({ cat: value === 'all' ? null : value })}
           onClearFilters={handleClearBrowseFilters}
-          onNextPage={() => updateParams({ page: Math.min(pagedTemplates.totalPages, page + 1) })}
-          onPreviousPage={() => updateParams({ page: Math.max(1, page - 1) === 1 ? null : Math.max(1, page - 1) })}
+          onNextPage={() => updateParams({ page: Math.min(pagedTemplates.totalPages, pagedTemplates.page + 1) })}
+          onPreviousPage={() => updateParams({ page: pagedTemplates.page === 2 ? null : Math.max(1, pagedTemplates.page - 1) })}
           onQueryChange={handleBrowseQueryChange}
           onSortByChange={handleBrowseSortChange}
           pagedTemplates={pagedTemplates}
@@ -542,13 +531,23 @@ export function TierListBrowsePage() {
           query={query}
           recentCommunityLists={recentCommunityLists}
           sortBy={sortBy}
+          typeControls={
+            <TierListBrowseTabs
+              activeTabValue={entityTypeFilter}
+              label={pick('ประเภทเทมเพลต', 'Template type')}
+              onSelectTab={(value) => updateParams({ type: value === 'all' ? null : value, cat: null })}
+              tabItems={tabItems}
+            />
+          }
         />
 
-        <TierListBrowseSidebar
-          entityMaps={entityMaps}
-          pick={pick}
-          trendingTemplates={trendingTemplates}
-        />
+        {trendingTemplates.length > 0 && (
+          <TierListBrowseSidebar
+            entityMaps={entityMaps}
+            pick={pick}
+            trendingTemplates={trendingTemplates}
+          />
+        )}
       </div>
     </div>
   );

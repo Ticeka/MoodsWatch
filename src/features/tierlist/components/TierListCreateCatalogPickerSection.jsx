@@ -42,24 +42,24 @@ export function TierListCreateCatalogPickerSection({
   typeFilter,
 }) {
   return (
-    <section ref={sectionRef} className="container tierlist-section tierlist-create-rail">
+    <section ref={sectionRef} className="tierlist-create-picker" aria-labelledby="tierlist-create-catalog-heading">
       <div className="tierlist-section-head">
-        <h2>
+        <h3 id="tierlist-create-catalog-heading">
           {isCharacterMode
-            ? pick('เลือก Character โดยแยกจาก Source Title ชัดเจน', 'Pick characters with source titles clearly separated')
-            : pick('เลือกเรื่อง', 'Select Titles')}
+            ? pick('เลือกตัวละคร', 'Select characters')
+            : pick('เลือกเรื่อง', 'Select titles')}
           {selectedIds.size > 0 ? (
-            <span className="tierlist-count">&nbsp;• {selectedIds.size} {pick('รายการที่เลือก', 'selected')}</span>
+            <span className="tierlist-count">{selectedIds.size} {pick('รายการที่เลือก', 'selected')}</span>
           ) : null}
-        </h2>
+        </h3>
         <div className="tierlist-picker-actions">
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={onSelectAllFiltered}
-            disabled={filtered.length === 0}
+            disabled={isLoading || filtered.every((entry) => selectedIds.has(Number(entry.id)))}
           >
-            {pick('เลือกทั้งหมด', 'Select All')}
+            {pick('เลือกหน้านี้', 'Select this page')}
           </button>
           <button
             type="button"
@@ -67,14 +67,14 @@ export function TierListCreateCatalogPickerSection({
             onClick={onClearSelection}
             disabled={selectedIds.size === 0}
           >
-            {pick('ล้าง', 'Clear')}
+            {pick('ล้างรายการที่เลือก', 'Clear selection')}
           </button>
         </div>
       </div>
 
       <div className="tierlist-picker-filterbar">
         <div className="tierlist-picker-filterbar-top">
-          <div className="tierlist-picker-type-pills" role="toolbar" aria-label={pick('กรองตามประเภท', 'Filter by type')}>
+          <div className="tierlist-picker-type-pills" role="group" aria-label={pick('กรองตามประเภท', 'Filter by type')}>
             {['all', 'anime', 'manga', 'manhwa'].map((type) => (
               <button
                 key={type}
@@ -112,7 +112,7 @@ export function TierListCreateCatalogPickerSection({
               className="tierlist-picker-search"
               value={titleQuery}
               onChange={(event) => onTitleQueryChange(event.target.value)}
-              placeholder={isCharacterMode ? pick('ค้นหาชื่อตัวละครหรือชื่อเรื่องต้นทาง...', 'Search character or source title...') : pick('ค้นหาเรื่อง...', 'Search titles...')}
+              placeholder={isCharacterMode ? pick('ตัวละครหรือชื่อเรื่อง', 'Character or title') : pick('ค้นหาเรื่อง', 'Search titles')}
               aria-label={isCharacterMode ? pick('ค้นหาชื่อตัวละครหรือชื่อเรื่องต้นทาง', 'Search character or source title') : pick('ค้นหาเรื่อง', 'Search titles')}
             />
             {titleQuery ? (
@@ -126,8 +126,11 @@ export function TierListCreateCatalogPickerSection({
               </button>
             ) : null}
           </div>
-          <span className="tierlist-picker-result-count">
-            {isCharacterMode ? filtered.length : catalogTotal} {pick('รายการ', 'items')}
+          <span className="tierlist-picker-result-count" role="status">
+            {!isLoading && pick(
+              `แสดง ${filtered.length} จาก ${catalogTotal} รายการ`,
+              `Showing ${filtered.length} of ${catalogTotal} items`,
+            )}
           </span>
         </div>
       </div>
@@ -141,11 +144,11 @@ export function TierListCreateCatalogPickerSection({
       ) : filtered.length === 0 ? (
         <TierListEmptyPanel
           icon={<Search size={28} />}
-          title={pick('ไม่พบเรื่องที่ตรง', 'No titles found')}
+          title={pick('ไม่พบรายการที่ตรง', 'No matches found')}
           message={
             hasActiveFilters
               ? pick('ลองล้างคำค้นหา ปิดตัวกรองบางตัว หรือเลือกทุกประเภท', 'Try clearing search, relaxing filters, or switching back to all types.')
-              : pick('ยังไม่มีข้อมูลเรื่องให้เลือกในตอนนี้', 'There are no titles available to pick right now.')
+              : pick('ยังไม่มีรายการให้เลือกในตอนนี้', 'There are no items available to pick right now.')
           }
           action={hasActiveFilters ? (
             <Button
@@ -160,9 +163,9 @@ export function TierListCreateCatalogPickerSection({
       ) : (
         <>
           <div className="tierlist-adult-split-wrap">
-            {[{ key: 'safe', label: pick('ไม่ 18+', 'Non 18+') }, { key: 'adult', label: '18+' }].map((group) => (
+            {[{ key: 'safe', label: pick('ทั่วไป', 'General') }, { key: 'adult', label: '18+' }]
+              .filter((group) => groupedFiltered[group.key].length > 0).map((group) => (
               <section key={group.key} className="tierlist-adult-split-block">
-                <h3>{group.label} <span>{groupedFiltered[group.key].length}</span></h3>
                 <div className="tierlist-picker-grid">
                   {groupedFiltered[group.key].map((title) => {
                     const selected = selectedIds.has(Number(title.id));
@@ -191,11 +194,7 @@ export function TierListCreateCatalogPickerSection({
                               ? `${title.sourceTitleName || pick('ไม่ทราบเรื่องต้นทาง', 'Unknown source title')}${title.voice_actor_name ? ` • ${title.voice_actor_name}` : ''}`
                               : getMetaLine(title)}
                           </span>
-                          <small className="tierlist-picker-card-footnote">
-                            {isCharacterMode
-                              ? pick('บรรทัดบนคือชื่อตัวละคร บรรทัดล่างคือชื่อเรื่องต้นทาง', 'Top line is the character name, bottom line is the source title')
-                              : getStatusLabel(title.status, pick)}
-                          </small>
+                          {!isCharacterMode && <small className="tierlist-picker-card-footnote">{getStatusLabel(title.status, pick)}</small>}
                         </div>
                       </button>
                     );

@@ -14,6 +14,7 @@
     "db:push": "supabase db push",
     "preview": "vite preview",
     "catalog:ingest:anilist": "node scripts/catalog/ingest-anilist.mjs",
+    "catalog:refresh": "node scripts/catalog/refresh.mjs",
     "catalog:ingest:jikan": "node scripts/catalog/ingest-jikan.mjs",
     "catalog:ingest:pornhwadb": "node scripts/catalog/ingest-pornhwadb.mjs",
     "catalog:ingest:all": "node scripts/catalog/run-all.mjs",

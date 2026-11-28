@@ -15,7 +15,6 @@ export function HeaderSearchFallback({
     return (
       <div className="drawer-search-wrap">
         <form className="drawer-search" onSubmit={onSubmit} role="search" aria-label={t('discover.searchInputLabel')}>
-          <Search size={16} className="drawer-search-icon" aria-hidden="true" />
           <label htmlFor="drawer-global-search" className="visually-hidden">{t('discover.searchInputLabel')}</label>
           <input
             id="drawer-global-search"
@@ -27,7 +26,7 @@ export function HeaderSearchFallback({
               setQuery(event.target.value);
             }}
             onFocus={onActivate}
-            placeholder={t('discover.searchPlaceholder')}
+            placeholder={t('discover.searchLabel')}
             autoComplete="off"
           />
           {query ? (
@@ -41,8 +40,8 @@ export function HeaderSearchFallback({
               <X size={15} aria-hidden="true" />
             </button>
           ) : null}
-          <button type="submit" className="drawer-search-submit">
-            {t('discover.searchLabel')}
+          <button type="submit" className="drawer-search-submit" aria-label={t('discover.searchLabel')} title={t('discover.searchLabel')}>
+            <Search size={16} aria-hidden="true" />
           </button>
         </form>
       </div>
@@ -67,10 +66,9 @@ export function HeaderSearchFallback({
         }}
         onFocus={onActivate}
         className="header-search-input"
-        placeholder={t('discover.searchPlaceholder')}
+        placeholder={t('discover.searchLabel')}
         autoComplete="off"
       />
-      <Search size={16} className="header-search-icon" aria-hidden="true" />
       {query ? (
         <button
           type="button"

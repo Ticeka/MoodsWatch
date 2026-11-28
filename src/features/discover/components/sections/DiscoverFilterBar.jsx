@@ -7,10 +7,10 @@ const MOODS = [
   { id: 'funny', emoji: '🤣', label: 'Funny', bg: '#FFE8A3', fg: '#7A4E00' },
   { id: 'healing', emoji: '🌸', label: 'Healing', bg: '#FFD1E8', fg: '#9D2663' },
   { id: 'dark', emoji: '🖤', label: 'Dark', bg: '#2B2B2B', fg: '#FDFAF6' },
-  { id: 'romantic', emoji: '💕', label: 'Romantic', bg: '#E05C7A', fg: '#FDFAF6' },
+  { id: 'romantic', emoji: '💕', label: 'Romantic', bg: '#F6A8BA', fg: '#661C35' },
   { id: 'thrilling', emoji: '😰', label: 'Thrilling', bg: '#4A5568', fg: '#FDFAF6' },
-  { id: 'hype', emoji: '🔥', label: 'Hype', bg: '#D9480F', fg: '#FDFAF6' },
-  { id: 'exceptional', emoji: '⚡', label: 'Exceptional Lead', bg: '#FFDC5E', fg: '#5A3E00' },
+  { id: 'hype', emoji: '🔥', label: 'Hype', bg: '#FFA575', fg: '#6D260D' },
+  { id: 'op-mc', emoji: '⚡', label: 'Exceptional Lead', bg: '#FFDC5E', fg: '#5A3E00' },
   { id: 'slowlife', emoji: '🍃', label: 'Slow Life', bg: '#D9F99D', fg: '#2D4A00' },
   { id: 'sad', emoji: '😢', label: 'Sad', bg: '#BFDBFE', fg: '#0B3A6B' },
 ];
@@ -31,7 +31,7 @@ export function DiscoverFilterBar({
 
   return (
     <div className="dv2-filter-panel" role="group" aria-label={t('discover.typeTabsAria')}>
-      <div className="dv2-filter-group">
+      <div className="dv2-filter-group dv2-filter-group--type">
         <div className="dv2-filter-title">{t('discover.filter.type')}</div>
         {TYPE_OPTIONS.map((tab) => {
           const checked = activeTitleType === tab.id;
@@ -61,11 +61,12 @@ export function DiscoverFilterBar({
               <button
                 key={mood.id}
                 type="button"
+                aria-pressed={isActive}
                 className={`dv2-mood-pill${isActive ? ' is-active' : ''}`}
                 style={{ background: mood.bg, color: mood.fg }}
                 onClick={() => onToggleTag(mood.id)}
               >
-                <span className="dv2-mood-emoji">{mood.emoji}</span>
+                <span className="dv2-mood-emoji" aria-hidden="true">{mood.emoji}</span>
                 <span>{mood.label}</span>
               </button>
             );
@@ -73,7 +74,7 @@ export function DiscoverFilterBar({
         </div>
       </div>
 
-      <div className="dv2-filter-group">
+      <div className="dv2-filter-group dv2-filter-group--year">
         <div className="dv2-filter-title">{t('discover.filter.year')}</div>
         <div className="dv2-year-range">
           <input disabled aria-disabled="true" value="2010" className="dv2-year-input" />

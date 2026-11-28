@@ -84,7 +84,7 @@ function selectAniListTrailerCandidate(mediaList, searchNames = []) {
 }
 
 export async function fetchAniListTrailerById(anilistId, signal) {
-  const data = await fetchAniListGraphQL(ANILIST_TRAILER_GQL, { id: anilistId }, { signal });
+  const data = await fetchAniListGraphQL(ANILIST_TRAILER_GQL, { id: anilistId }, { signal, allowDirectMediaById: true });
   return data?.Media || null;
 }
 

@@ -3,7 +3,7 @@
 This project now uses a canonical catalog model in Supabase with multi-source ingestion:
 
 - AniList for broad anime/manga coverage
-- Jikan for additional adult manhwa discovery
+- Jikan Edge for optional adult manhwa imports
 - PornhwaDB for server-side adult manhwa metadata sync when an API key is configured
 
 ## Documentation
@@ -57,14 +57,40 @@ SUPABASE_SERVICE_ROLE_KEY=...
 PORNHWADB_API_KEY=...
 ```
 
-For the admin-side PornhwaDB fetch tab, also deploy the Supabase Edge Function:
+For Admin → Fetch → 18+ Manhwa, deploy the Edge Function and set `PORNHWADB_API_KEY` in Supabase. Use an ignored secrets file containing only that variable.
 
 ```bash
 supabase functions deploy pornhwadb-proxy
-supabase secrets set PORNHWADB_API_KEY=...
+supabase secrets set --env-file path/to/pornhwadb.env
+```
+
+On a new Supabase project, deploy the AniList staff proxy after linking the project. It uses Supabase's built-in environment variables.
+
+```bash
+supabase functions deploy anilist-proxy
 ```
 
 ## Ingestion Commands
+
+### Refresh new releases
+
+From the project root, run the preview to check AniList and see how many candidates were found. It also checks active titles linked to AniList if the local Supabase credentials are present.
+
+```bash
+npm run catalog:refresh
+```
+
+To save changes, use the same `VITE_SUPABASE_URL` and add `SUPABASE_SERVICE_ROLE_KEY` to the local `.env`. Keep that key server-side. AniList queries in this workflow require no API key. Run the write command when your use is authorized under the [AniList API terms](https://docs.anilist.co/guide/terms-of-use).
+
+```bash
+npm run catalog:refresh -- --apply
+```
+
+Each run checks anime across all formats, including premieres from the last 45 days, scheduled releases in the next 180 days, and recent announcements. It also checks recent manga updates globally and separately for Japan, Korea, and China, so the shared catalog can include manga, manhwa, manhua, and webtoons. Adult records use separate queries and the catalog's existing age flag. The preview prints any section that hits its per-run cap.
+
+New entries include available metadata for search, discovery, details, Watchlist, and title or character Tier Lists. The refresh keeps existing title IDs and editorial data, and updates release fields for linked titles when the current value is empty or still matches the previous source value. The next airing episode is stored in the source record, so it never becomes the total episode count. Manga release updates follow AniList metadata. Opening and ending themes use AnimeThemes via **Admin → Fetch → OP / ED**. Official platform links and curated game sets follow their existing workflows.
+
+### Optional source imports
 
 AniList:
 
@@ -74,10 +100,10 @@ node scripts/catalog/ingest-anilist.mjs --type=MANGA --all=true --perPage=25 --c
 node scripts/catalog/ingest-anilist.mjs --type=MANGA --all=true --perPage=25 --countryOfOrigin=JP --averageScoreGreater=75 --popularityGreater=2000 --sort=POPULARITY_DESC
 ```
 
-Jikan adult manhwa:
+Jikan Edge adult manhwa:
 
 ```bash
-npm run catalog:ingest:jikan
+npm run catalog:ingest:jikan -- --excludeBoysLove=true
 node scripts/catalog/ingest-jikan.mjs --pages=8 --perPage=25 --orderBy=start_date --direction=desc
 ```
 
@@ -96,7 +122,8 @@ npm run catalog:ingest:all
 
 ## What The Scripts Do
 
-- fetch source records from AniList, Jikan, and optional PornhwaDB
+- fetch source records from AniList and optional PornhwaDB in the baseline sync
+- fetch Jikan Edge separately with the manual import command
 - normalize them into the canonical schema
 - classify `anime` / `manga` / `manhwa` / `manhua` / `webtoon`
 - seed moods and derive mood mappings

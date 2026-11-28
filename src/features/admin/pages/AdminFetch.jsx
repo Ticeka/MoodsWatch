@@ -15,8 +15,10 @@ import {
   buildAniListTrailerPatch,
   buildPreferredTitleSearchNames,
   fetchAdminAniListCharStaffTargets,
+  fetchAdminAniListTitlePage,
   fetchAdminJikanPage,
   fetchAdminPornhwaDbPage,
+  hasPornhwaDbNextPage,
   fetchAdminPornhwaCharacterTargets,
   fetchAdminThemeTargets,
   fetchAdminTrailerTargets,
@@ -33,6 +35,7 @@ import {
   resolveAdminTrailerFromFallbackSources,
   resolveAniListTrailerBySearch,
   resolveAnimeThemesMatch,
+  runAdminAniListTitleFetch,
   updateAdminTitleTrailerPatch,
   upsertAdminTitleSourceRef,
   upsertCharStaff as upsertCharStaffApi,
@@ -43,7 +46,6 @@ import {
 } from '@/features/admin/api';
 import { Chip, Section, Stepper, Toggle } from '@/features/admin/components/AdminFetchPrimitives';
 import { supabase } from '@/shared/lib/supabase';
-import { fetchAniListGraphQL } from '@/shared/lib/anilist';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 
 // ─── Utilities ───────────────────────────────────────────────────────────────
@@ -54,28 +56,8 @@ function sleep(ms) {
 
 // ─── AniList ─────────────────────────────────────────────────────────────────
 
-const GQL = `query($page:Int!$perPage:Int!$type:MediaType!$sort:[MediaSort!]$formatIn:[MediaFormat!]$status:MediaStatus$countryOfOrigin:CountryCode$averageScoreGreater:Int$popularityGreater:Int){Page(page:$page,perPage:$perPage){pageInfo{currentPage hasNextPage}media(type:$type,sort:$sort,isAdult:false,format_in:$formatIn,status:$status,countryOfOrigin:$countryOfOrigin,averageScore_greater:$averageScoreGreater,popularity_greater:$popularityGreater){id type format status seasonYear episodes duration chapters volumes countryOfOrigin isAdult popularity averageScore description(asHtml:false)siteUrl title{romaji english native}synonyms coverImage{extraLarge large}bannerImage genres tags{name rank} trailer{id site thumbnail}}}}`;
-
-async function fetchAniListPage(vars, signal) {
-  const data = await fetchAniListGraphQL(GQL, vars, { signal });
-  return data?.Page;
-}
-
 const ANILIST_RATE_LIMIT_TITLE_COOLDOWN_MS = 8000;
 
-function hasPornhwaDbNextPage(pageData, page, perPage) {
-  const pagination = pageData?.pagination || {};
-  if (typeof pagination.hasNextPage === 'boolean') return pagination.hasNextPage;
-  if (typeof pagination.has_next_page === 'boolean') return pagination.has_next_page;
-
-  const totalPages = Number(pagination.totalPages || pagination.total_pages || 0);
-  if (totalPages > 0) return page < totalPages;
-
-  const total = Number(pagination.total || pagination.totalItems || pagination.total_items || 0);
-  if (total > 0) return page * perPage < total;
-
-  return Array.isArray(pageData?.data) && pageData.data.length >= perPage;
-}
 
 // ─── Config options ───────────────────────────────────────────────────────────
 
@@ -160,16 +142,15 @@ export function AdminFetch() {
     delayMs: 1200,
     skipSatisfied: true,
   });
-  const [jikanConfig, setJikanConfig] = useState({ sort: 'score', pages: 3, perPage: 25 });
+  const [jikanConfig, setJikanConfig] = useState({ sort: 'score', pages: 3, perPage: 10 });
   const [pornhwaConfig, setPornhwaConfig] = useState({
     sort: 'updated_at',
-    status: 'On Going',
+    status: '',
     orientation: '',
     tags: '',
-    pages: 5,
-    perPage: 50,
-    minRatings: 3,
-    apiKey: localStorage.getItem('admin-pornhwadb-api-key') || '',
+    pages: DEFAULT_CONFIG.pages,
+    perPage: DEFAULT_CONFIG.perPage,
+    minRatings: 0,
   });
   const [pornhwaCharsConfig, setPornhwaCharsConfig] = useState({
     onlyMissing: true,
@@ -203,8 +184,8 @@ export function AdminFetch() {
   }, [logs]);
 
   useEffect(() => {
-    localStorage.setItem('admin-pornhwadb-api-key', pornhwaConfig.apiKey || '');
-  }, [pornhwaConfig.apiKey]);
+    localStorage.removeItem('admin-pornhwadb-api-key');
+  }, []);
 
   // Build AniList variables from config
   const buildVars = useCallback((page) => {
@@ -233,7 +214,9 @@ export function AdminFetch() {
   ];
 
   const handleFetch = async () => {
-    abortRef.current = new AbortController();
+    const controller = new AbortController();
+    const startedAt = new Date();
+    abortRef.current = controller;
     setRunning(true);
     setLogs([]);
     setProgress({ page: 0, totalPages: config.pages, fetched: 0, imported: 0, updated: 0, skipped: 0, errors: 0 });
@@ -242,61 +225,63 @@ export function AdminFetch() {
     addLog('info', t('admin.fetch.logStart', { type: config.type, sort: sortLabel }));
 
     try {
-      for (let page = 1; page <= config.pages; page++) {
-        if (abortRef.current.signal.aborted) break;
-        setProgress((p) => ({ ...p, page }));
-        addLog('info', t('admin.fetch.logPage', { page, total: config.pages }));
-
-        let pageData;
-        try {
-          pageData = await fetchAniListPage(buildVars(page), abortRef.current.signal);
-        } catch (err) {
-          if (err.name === 'AbortError') break;
-          addLog('error', t('admin.fetch.logFetchFailed', { message: err.message }));
-          break;
-        }
-
-        const items = pageData.media || [];
-        addLog('info', t('admin.fetch.logItemsReceived', { count: items.length }));
-
-        for (const media of items) {
-          if (abortRef.current.signal.aborted) break;
-          const norm = normalizeMediaApi(media);
-          try {
-            const result = await upsertTitleApi(norm, skipDuplicates);
-            setProgress((p) => ({
-              ...p, fetched: p.fetched + 1,
-              imported: result === 'imported' ? p.imported + 1 : p.imported,
-              updated: result === 'updated' ? p.updated + 1 : p.updated,
-              skipped: result === 'skipped' ? p.skipped + 1 : p.skipped,
-            }));
-            const label = result === 'imported'
-              ? t('admin.fetch.resultImported')
-              : result === 'updated'
-                ? t('admin.fetch.resultUpdated')
-                : t('admin.fetch.resultSkipped');
-            addLog(result, `[${label}] ${norm.displayTitle}`);
-          } catch (err) {
-            setProgress((p) => ({ ...p, fetched: p.fetched + 1, errors: p.errors + 1 }));
-            addLog('error', `${norm.displayTitle}: ${err.message}`);
+      const result = await runAdminAniListTitleFetch({
+        pages: config.pages,
+        signal: controller.signal,
+        loadPage: (page, signal) => fetchAdminAniListTitlePage(buildVars(page), signal, startedAt),
+        saveMedia: (media, signal) => upsertTitleApi(normalizeMediaApi(media), skipDuplicates, signal),
+        notify: (event, counts, { count, title, action, error }) => {
+          setProgress((previous) => ({
+            ...previous,
+            ...counts,
+            phase: { page: 'reading', saving: 'saving', waiting: 'waiting' }[event] || previous.phase,
+          }));
+          switch (event) {
+            case 'page':
+              addLog('info', t('admin.fetch.logPage', { page: counts.page, total: counts.totalPages }));
+              break;
+            case 'pageError':
+              addLog('error', error?.name === 'TimeoutError'
+                ? t('admin.fetch.titleFetchReadTimeout')
+                : t('admin.fetch.logFetchFailed', { message: error?.message || String(error) }));
+              break;
+            case 'received':
+              addLog('info', t('admin.fetch.logItemsReceived', { count }));
+              break;
+            case 'saved': {
+              const labels = { imported: 'resultImported', updated: 'resultUpdated', skipped: 'resultSkipped' };
+              addLog(action, `[${t(`admin.fetch.${labels[action]}`)}] ${title}`);
+              break;
+            }
+            case 'saveError':
+              addLog('error', `${title}: ${error?.name === 'TimeoutError' ? t('admin.fetch.titleFetchSaveTimeout')
+                : error?.name === 'AniListImportBusyError' ? t('admin.fetch.titleFetchSaveBusy')
+                  : error?.message || String(error)}`);
+              break;
+            case 'lastPage':
+              addLog('info', t('admin.fetch.logNoNextPage'));
+              break;
           }
-          await new Promise((r) => setTimeout(r, 0));
-        }
-
-        if (!pageData.pageInfo?.hasNextPage) { addLog('info', t('admin.fetch.logNoNextPage')); break; }
-        if (page < config.pages && !abortRef.current.signal.aborted) await new Promise((r) => setTimeout(r, 1200));
-      }
-
-      if (!abortRef.current.signal.aborted) {
-        addLog('success', t('admin.fetch.logFinished'));
-        toast.success(t('admin.fetch.fetchFinished'));
+        },
+      });
+      setProgress(result);
+      const message = t(`admin.fetch.titleOutcome.${result.outcome}`);
+      if (result.outcome === 'completed') {
+        addLog('success', message);
+        toast.success(message);
+      } else if (result.outcome === 'failed') {
+        addLog('error', message);
+        toast.error(message);
       } else {
-        addLog('info', t('admin.fetch.logStoppedByUser'));
-        toast(t('admin.fetch.stopped'));
+        addLog('info', message);
+        toast(message);
       }
-    } catch (err) {
-      if (err.name !== 'AbortError') { addLog('error', err.message); toast.error(err.message); }
+    } catch (error) {
+      setProgress((previous) => ({ ...previous, errors: previous.errors + 1, outcome: 'failed' }));
+      addLog('error', t('admin.fetch.logFetchFailed', { message: error?.message || String(error) }));
+      toast.error(t('admin.fetch.titleOutcome.failed'));
     } finally {
+      abortRef.current = null;
       setRunning(false);
     }
   };
@@ -716,7 +701,6 @@ export function AdminFetch() {
         try {
           const result = await fetchPornhwaDbCharactersViaProxyApi(
             slug,
-            pornhwaConfig.apiKey,
             abortRef.current.signal,
           );
           const count = await upsertPornhwaDbCharactersApi(ref.canonical_title_id, result?.data || []);
@@ -749,31 +733,23 @@ export function AdminFetch() {
   const handleJikanFetch = async () => {
     if (!supabase) { toast.error('Supabase unavailable'); return; }
     abortRef.current = new AbortController();
+    const { signal } = abortRef.current;
     setRunning(true);
     setLogs([]);
     setProgress({ page: 0, totalPages: jikanConfig.pages, fetched: 0, imported: 0, updated: 0, skipped: 0, errors: 0 });
-    addLog('info', `เริ่ม fetch Manhwa Adult จาก Jikan — ${jikanConfig.pages} หน้า, ${jikanConfig.perPage}/หน้า (ไม่มี BL)`);
+    addLog('info', `เริ่มดึงข้อมูลจาก Jikan Edge สูงสุด ${jikanConfig.perPage} เรื่องต่อหน้า รวม ${jikanConfig.pages} หน้า`);
 
     try {
       for (let page = 1; page <= jikanConfig.pages; page++) {
-        if (abortRef.current.signal.aborted) break;
+        if (signal.aborted) break;
         setProgress((p) => ({ ...p, page }));
         addLog('info', `หน้า ${page}/${jikanConfig.pages}`);
 
-        let pageData;
-        try {
-          pageData = await fetchAdminJikanPage(page, jikanConfig, abortRef.current.signal);
-        } catch (err) {
-          if (err.name === 'AbortError') break;
-          addLog('error', `Fetch ล้มเหลว: ${err.message}`);
-          break;
-        }
-
-        const items = pageData.data || [];
+        const { data: items, hasNextPage } = await fetchAdminJikanPage(page, jikanConfig, signal);
         addLog('info', `ได้รับ ${items.length} รายการ`);
 
         for (const item of items) {
-          if (abortRef.current.signal.aborted) break;
+          if (signal.aborted) break;
           const norm = normalizeJikanMangaEntry(item);
           try {
             const result = await upsertJikanTitleApi(norm, skipDuplicates);
@@ -792,20 +768,24 @@ export function AdminFetch() {
           await new Promise((r) => setTimeout(r, 0));
         }
 
-        if (!pageData.pagination?.has_next_page) { addLog('info', 'ไม่มีหน้าถัดไป'); break; }
-        // Jikan rate limit ~3 req/s — wait 400ms between pages
-        if (page < jikanConfig.pages && !abortRef.current.signal.aborted) await new Promise((r) => setTimeout(r, 400));
+        if (!hasNextPage) { addLog('info', 'ไม่มีหน้าถัดไป'); break; }
       }
 
-      if (!abortRef.current.signal.aborted) {
+      if (!signal.aborted) {
         addLog('success', 'Fetch เสร็จสมบูรณ์');
-        toast.success('Jikan fetch เสร็จสมบูรณ์');
+        toast.success('ดึงข้อมูลจาก Jikan Edge เสร็จแล้ว');
       } else {
         addLog('info', t('admin.fetch.logStoppedByUser'));
         toast(t('admin.fetch.stopped'));
       }
     } catch (err) {
-      if (err.name !== 'AbortError') { addLog('error', err.message); toast.error(err.message); }
+      if (signal.aborted) {
+        addLog('info', t('admin.fetch.logStoppedByUser'));
+        toast(t('admin.fetch.stopped'));
+      } else {
+        addLog('error', err.message);
+        toast.error(err.message);
+      }
     } finally {
       setRunning(false);
     }
@@ -817,7 +797,9 @@ export function AdminFetch() {
     setRunning(true);
     setLogs([]);
     setProgress({ page: 0, totalPages: pornhwaConfig.pages, fetched: 0, imported: 0, updated: 0, skipped: 0, errors: 0 });
-    addLog('info', `เริ่ม fetch Adult Manhwa จาก PornhwaDB - ${pornhwaConfig.pages} หน้า, ${pornhwaConfig.perPage}/หน้า`);
+    addLog('info', t('admin.fetch.logStart', { type: 'PornhwaDB', sort: pornhwaConfig.sort }));
+    let fetched = 0;
+    let failed = 0;
 
     try {
       for (let page = 1; page <= pornhwaConfig.pages; page++) {
@@ -825,16 +807,9 @@ export function AdminFetch() {
         setProgress((p) => ({ ...p, page }));
         addLog('info', `หน้า ${page}/${pornhwaConfig.pages}`);
 
-        let pageData;
-        try {
-          pageData = await fetchAdminPornhwaDbPage(page, pornhwaConfig, abortRef.current.signal);
-        } catch (err) {
-          if (err.name === 'AbortError') break;
-          addLog('error', `Fetch ล้มเหลว: ${err.message}`);
-          break;
-        }
-
-        const items = pageData.data || [];
+        const pageData = await fetchAdminPornhwaDbPage(page, pornhwaConfig, abortRef.current.signal);
+        const items = pageData.data;
+        fetched += items.length;
         addLog('info', `ได้รับ ${items.length} รายการ`);
 
         for (const item of items) {
@@ -844,8 +819,8 @@ export function AdminFetch() {
             addLog('skipped', `[ข้าม BL/Yaoi] ${item.title || item.id}`);
             continue;
           }
-          const norm = normalizePornhwaDbEntry(item);
           try {
+            const norm = normalizePornhwaDbEntry(item);
             const result = await upsertPornhwaDbTitleApi(norm, skipDuplicates);
             setProgress((p) => ({
               ...p, fetched: p.fetched + 1,
@@ -856,8 +831,9 @@ export function AdminFetch() {
             const label = result === 'imported' ? 'นำเข้า' : result === 'updated' ? 'อัปเดต' : 'ข้าม';
             addLog(result, `[${label}] ${norm.displayTitle}`);
           } catch (err) {
+            failed += 1;
             setProgress((p) => ({ ...p, fetched: p.fetched + 1, errors: p.errors + 1 }));
-            addLog('error', `${norm.displayTitle}: ${err.message}`);
+            addLog('error', `${item.title || item.id}: ${err.message}`);
           }
           await new Promise((r) => setTimeout(r, 0));
         }
@@ -872,15 +848,25 @@ export function AdminFetch() {
         }
       }
 
-      if (!abortRef.current.signal.aborted) {
-        addLog('success', 'PornhwaDB fetch เสร็จสมบูรณ์');
-        toast.success('PornhwaDB fetch เสร็จสมบูรณ์');
-      } else {
+      const outcome = abortRef.current.signal.aborted ? 'stopped'
+        : fetched === 0 ? 'empty'
+          : failed === 0 ? 'completed'
+            : failed < fetched ? 'partial' : 'failed';
+      setProgress((p) => ({ ...p, outcome }));
+      const message = t(`admin.fetch.titleOutcome.${outcome}`);
+      if (outcome === 'completed') { addLog('success', message); toast.success(message); }
+      else if (failed > 0) { addLog('error', message); toast.error(message); }
+      else { addLog('info', message); toast(message); }
+    } catch (err) {
+      if (abortRef.current.signal.aborted) {
+        setProgress((p) => ({ ...p, outcome: 'stopped' }));
         addLog('info', t('admin.fetch.logStoppedByUser'));
         toast(t('admin.fetch.stopped'));
+      } else {
+        setProgress((p) => ({ ...p, errors: p.errors + 1, outcome: fetched > failed ? 'partial' : 'failed' }));
+        addLog('error', err.message);
+        toast.error(err.message);
       }
-    } catch (err) {
-      if (err.name !== 'AbortError') { addLog('error', err.message); toast.error(err.message); }
     } finally {
       setRunning(false);
     }
@@ -888,6 +874,13 @@ export function AdminFetch() {
 
   const totalEstimate = config.pages * config.perPage;
   const pageProgress = progress ? Math.min(((progress.page - 1) / progress.totalPages) * 100, 100) : 0;
+  const titleStopping = activeTab === 'titles' && running && abortRef.current?.signal.aborted;
+  const titleProgressLabel = titleStopping
+    ? 'titleFetchStopping'
+    : { reading: 'titleFetchReading', saving: 'titleFetchSaving', waiting: 'titleFetchWaiting' }[progress?.phase];
+  const titleSortHint = config.sort === 'START_DATE_DESC' && config.status !== 'NOT_YET_RELEASED'
+    ? 'titleFetchReleaseSortHint'
+    : config.sort === 'UPDATED_AT_DESC' ? 'titleFetchUpdatedSortHint' : null;
 
   return (
     <div className="admin-page-content">
@@ -906,7 +899,7 @@ export function AdminFetch() {
                 : activeTab === 'trailers'
                   ? t('admin.fetch.trailers.tabSubtitle')
                   : activeTab === 'pornhwa'
-                    ? 'ดึง Adult Manhwa จาก PornhwaDB ผ่าน proxy'
+                    ? t('admin.fetch.pornhwa.subtitle')
                     : activeTab === 'pornhwa-chars'
                       ? 'ดึง Characters สำหรับ PornhwaDB titles ที่นำเข้าแล้ว'
                       : activeTab === 'jikan'
@@ -917,14 +910,14 @@ export function AdminFetch() {
       </div>
 
       {/* Tab switcher */}
-      <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-5)', borderBottom: '1px solid var(--border-default)', paddingBottom: 'var(--space-3)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginBottom: 'var(--space-5)', borderBottom: '1px solid var(--border-default)', paddingBottom: 'var(--space-3)' }}>
         {[
           { id: 'titles', label: t('admin.fetch.tabTitles'), Icon: Download },
           { id: 'themes', label: t('admin.fetch.themes.tabTitle'), Icon: Hash },
           { id: 'trailers', label: t('admin.fetch.trailers.tabTitle'), Icon: RefreshCw },
-          { id: 'pornhwa', label: 'PornhwaDB', Icon: Flame },
+          { id: 'pornhwa', label: t('admin.fetch.pornhwa.tabTitle'), Icon: Flame },
           { id: 'pornhwa-chars', label: 'PWDB Chars', Icon: Users },
-          { id: 'jikan', label: 'Jikan (MAL)', Icon: Globe },
+          { id: 'jikan', label: 'Jikan Edge', Icon: Globe },
           { id: 'charstaff', label: t('admin.fetch.cs.tabTitle'), Icon: Users },
         ].map(({ id, label, Icon }) => (
           <button
@@ -946,7 +939,7 @@ export function AdminFetch() {
         ))}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 'var(--space-5)', alignItems: 'start' }}>
+      <div className="admin-fetch-grid">
 
         {/* ── Left: Config ── */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -1027,6 +1020,11 @@ export function AdminFetch() {
                     );
                   })}
                 </div>
+                {titleSortHint && (
+                  <p style={{ margin: 'var(--space-3) 0 0', fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
+                    {t(`admin.fetch.${titleSortHint}`)}
+                  </p>
+                )}
               </Section>
 
               {/* 4. Status */}
@@ -1293,119 +1291,57 @@ export function AdminFetch() {
               </Section>
             </>
           ) : activeTab === 'pornhwa' ? (
-            <>
-              <Section title="แหล่งข้อมูล">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3)', borderRadius: 'var(--radius-lg)', background: 'var(--bg-primary)', border: '1px solid var(--border-default)' }}>
-                  <Flame size={28} style={{ color: 'var(--primary-500)', flexShrink: 0 }} />
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>PornhwaDB via Supabase Edge Function</div>
-                    <div style={{ fontSize: '0.77rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                      Adult manhwa metadata แบบ secure proxy สำหรับ admin/editor เท่านั้น
-                    </div>
-                  </div>
+            <Section title={t('admin.fetch.pornhwa.tabTitle')}>
+              <p style={{ margin: '0 0 var(--space-3)', color: 'var(--text-secondary)' }}>
+                {t('admin.fetch.pornhwa.defaults')}
+              </p>
+              <details>
+                <summary style={{ cursor: 'pointer', fontWeight: 700, paddingBlock: '0.65rem' }}>
+                  {t('admin.fetch.extraFilters')}
+                </summary>
+                <div style={{ display: 'grid', gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
+                  <label>
+                    <span className="form-label">{t('admin.fetch.sortLabel')}</span>
+                    <select className="form-input" value={pornhwaConfig.sort} disabled={running}
+                      onChange={(event) => setPornhwaConfig((p) => ({ ...p, sort: event.target.value }))}>
+                      <option value="updated_at">{t('admin.fetch.sortUpdated')}</option>
+                      <option value="average_rating">{t('admin.fetch.sortScore')}</option>
+                      <option value="release_year">{t('admin.fetch.pornhwa.releaseYear')}</option>
+                      <option value="total_ratings">{t('admin.fetch.pornhwa.ratingsCount')}</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span className="form-label">{t('admin.fetch.statusLabel')}</span>
+                    <select className="form-input" value={pornhwaConfig.status} disabled={running}
+                      onChange={(event) => setPornhwaConfig((p) => ({ ...p, status: event.target.value }))}>
+                      <option value="">{t('admin.fetch.statusAll')}</option>
+                      <option value="On Going">{t('admin.fetch.statusReleasing')}</option>
+                      <option value="Completed">{t('admin.fetch.statusFinished')}</option>
+                      <option value="Hiatus">{t('admin.fetch.statusHiatus')}</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span className="form-label">{t('admin.fetch.pornhwa.orientation')}</span>
+                    <select className="form-input" value={pornhwaConfig.orientation} disabled={running}
+                      onChange={(event) => setPornhwaConfig((p) => ({ ...p, orientation: event.target.value }))}>
+                      <option value="">{t('admin.fetch.statusAll')}</option>
+                      <option value="yuri">Yuri</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span className="form-label">{t('admin.fetch.pornhwa.tags')}</span>
+                    <input className="form-input" type="text" value={pornhwaConfig.tags} disabled={running}
+                      onChange={(event) => setPornhwaConfig((p) => ({ ...p, tags: event.target.value }))} />
+                  </label>
+                  <label>
+                    <span className="form-label">{t('admin.fetch.pornhwa.minRatings')}</span>
+                    <input className="form-input" type="number" min="0" max="500"
+                      value={pornhwaConfig.minRatings} disabled={running}
+                      onChange={(event) => setPornhwaConfig((p) => ({ ...p, minRatings: Math.min(500, Math.max(0, Number(event.target.value))) }))} />
+                  </label>
                 </div>
-              </Section>
-
-              <Section title="PornhwaDB API Key">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="pwdb_xxxxxxxxxxxxx"
-                    value={pornhwaConfig.apiKey}
-                    onChange={(event) => setPornhwaConfig((current) => ({ ...current, apiKey: event.target.value }))}
-                    disabled={running}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                    Paste key ที่นี่ได้เลย ระบบจะใช้ค่านี้ก่อน secret ฝั่ง Supabase และ key ต้องขึ้นต้นด้วย <code>pwdb_</code>
-                  </p>
-                </div>
-              </Section>
-
-              <Section title="เรียงลำดับ">
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                  {[
-                    { value: 'updated_at', label: 'Updated', Icon: Clock },
-                    { value: 'average_rating', label: 'Rating', Icon: Star },
-                    { value: 'release_year', label: 'Release Year', Icon: CalendarDays },
-                    { value: 'total_ratings', label: 'Ratings Count', Icon: Users },
-                  ].map(({ value, label, Icon }) => (
-                    <Chip key={value} active={pornhwaConfig.sort === value} disabled={running}
-                      onClick={() => setPornhwaConfig((p) => ({ ...p, sort: value }))}>
-                      <Icon size={13} /> {label}
-                    </Chip>
-                  ))}
-                </div>
-              </Section>
-
-              <Section title="สถานะ">
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                  {[
-                    { value: '', label: 'All' },
-                    { value: 'On Going', label: 'On Going' },
-                    { value: 'Completed', label: 'Completed' },
-                    { value: 'Hiatus', label: 'Hiatus' },
-                  ].map(({ value, label }) => (
-                    <Chip key={label} active={pornhwaConfig.status === value} disabled={running}
-                      onClick={() => setPornhwaConfig((p) => ({ ...p, status: value }))}>
-                      {label}
-                    </Chip>
-                  ))}
-                </div>
-              </Section>
-
-              <Section title="Orientation">
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                  {[
-                    { value: '', label: 'All' },
-                    { value: 'yuri', label: 'Yuri' },
-                  ].map(({ value, label }) => (
-                    <Chip key={label} active={pornhwaConfig.orientation === value} disabled={running}
-                      onClick={() => setPornhwaConfig((p) => ({ ...p, orientation: value }))}>
-                      {label}
-                    </Chip>
-                  ))}
-                </div>
-              </Section>
-
-              <Section title="Genre Tag (filter)">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="เช่น Harem, Romance, Vanilla (เว้นว่างเพื่อดึงทั้งหมด)"
-                    value={pornhwaConfig.tags}
-                    onChange={(e) => setPornhwaConfig((p) => ({ ...p, tags: e.target.value }))}
-                    disabled={running}
-                  />
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                    {['', 'Harem', 'Romance', 'Vanilla', 'Office', 'Milf', 'Incest', 'NTR', 'Isekai', 'Fantasy', 'System', 'Netorare', 'Revenge', 'College', 'Action'].map((tag) => (
-                      <Chip key={tag || 'all'} active={pornhwaConfig.tags === tag} disabled={running}
-                        onClick={() => setPornhwaConfig((p) => ({ ...p, tags: tag }))}>
-                        {tag || 'All'}
-                      </Chip>
-                    ))}
-                  </div>
-                </div>
-              </Section>
-
-              <Section title="ขั้นต่ำจำนวนเรต">
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                  <Stepper
-                    value={pornhwaConfig.minRatings}
-                    onChange={(v) => setPornhwaConfig((p) => ({ ...p, minRatings: v }))}
-                    min={0}
-                    max={500}
-                    disabled={running}
-                  />
-                  <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>
-                    ลดข้อมูลบางเกินไปก่อนนำเข้าฐาน
-                  </p>
-                </div>
-              </Section>
-            </>
+              </details>
+            </Section>
           ) : activeTab === 'pornhwa-chars' ? (
             <>
               <Section title="แหล่งข้อมูล">
@@ -1414,7 +1350,7 @@ export function AdminFetch() {
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>PornhwaDB — Characters</div>
                     <div style={{ fontSize: '0.77rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                      ดึง characters ของ PornhwaDB titles ผ่าน proxy (ใช้ API Key จาก tab PornhwaDB)
+                      {t('admin.fetch.pornhwa.charactersHint')}
                     </div>
                   </div>
                 </div>
@@ -1485,9 +1421,9 @@ export function AdminFetch() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3)', borderRadius: 'var(--radius-lg)', background: 'var(--bg-primary)', border: '1px solid var(--border-default)' }}>
                   <Globe size={28} style={{ color: 'var(--primary-500)', flexShrink: 0 }} />
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>Jikan API v4 (MyAnimeList)</div>
+                    <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-primary)' }}>Jikan Edge (MyAnimeList)</div>
                     <div style={{ fontSize: '0.77rem', color: 'var(--text-tertiary)', marginTop: 2 }}>
-                      Manhwa - Erotica (genre 49) - ไม่มี BL/Yaoi (genre 28, 26) - เรียงตาม Score
+                      ดึง Manhwa หมวด Erotica และกรอง BL/Yaoi จากรายละเอียดแต่ละเรื่อง
                     </div>
                   </div>
                 </div>
@@ -1498,8 +1434,7 @@ export function AdminFetch() {
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
                   {[
                     { value: 'score', label: 'Score', Icon: Star },
-                    { value: 'scored_by', label: 'Most Rated', Icon: Users },
-                    { value: 'popularity', label: 'Popularity', Icon: TrendingUp },
+                    { value: 'members', label: 'Popularity', Icon: TrendingUp },
                     { value: 'start_date', label: 'Start Date', Icon: CalendarDays },
                   ].map(({ value, label, Icon }) => (
                     <Chip key={value} active={jikanConfig.sort === value} disabled={running}
@@ -1729,7 +1664,7 @@ export function AdminFetch() {
         </div>
 
         {/* ── Right: Options + Action ── */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', position: 'sticky', top: 'calc(var(--header-height) + 1rem)' }}>
+        <div className="admin-fetch-controls">
 
           {/* Pages + Per page (titles + pornhwa + jikan tabs) */}
           {(activeTab === 'titles' || activeTab === 'pornhwa' || activeTab === 'jikan') && (
@@ -1764,12 +1699,7 @@ export function AdminFetch() {
                   </div>
                   {activeTab === 'jikan' && (
                     <p style={{ margin: 'var(--space-2) 0 0', fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
-                      Jikan จำกัด 25 items/หน้า
-                    </p>
-                  )}
-                  {activeTab === 'pornhwa' && (
-                    <p style={{ margin: 'var(--space-2) 0 0', fontSize: '0.76rem', color: 'var(--text-tertiary)' }}>
-                      PornhwaDB proxy รองรับได้ถึง 100 items/หน้า
+                      จำนวนเรื่องที่ตรวจต่อหน้า การดึงรายละเอียดใช้ประมาณ 1 วินาทีต่อเรื่อง
                     </p>
                   )}
                 </div>
@@ -1837,7 +1767,7 @@ export function AdminFetch() {
                 }
                 style={{ width: '100%', justifyContent: 'center', padding: 'var(--space-4)' }}>
                 <Play size={16} /> {
-                  activeTab === 'titles'
+                  activeTab === 'titles' || activeTab === 'pornhwa'
                     ? t('admin.fetch.fetchBtn')
                     : activeTab === 'themes'
                       ? t('admin.fetch.themes.startBtn')
@@ -1845,9 +1775,7 @@ export function AdminFetch() {
                         ? trailerConfig.mode === 'search'
                           ? t('admin.fetch.trailers.startSearchBtn')
                           : t('admin.fetch.trailers.startBtn')
-                        : activeTab === 'pornhwa'
-                          ? 'Fetch PornhwaDB'
-                          : activeTab === 'pornhwa-chars'
+                        : activeTab === 'pornhwa-chars'
                             ? 'Fetch PWDB Characters'
                             : activeTab === 'jikan'
                               ? 'Fetch Manhwa Adult'
@@ -1855,14 +1783,17 @@ export function AdminFetch() {
                 }
               </button>
             ) : (
-              <button type="button" onClick={() => abortRef.current?.abort()}
+              <button type="button" disabled={titleStopping} onClick={() => {
+                abortRef.current?.abort();
+                if (activeTab === 'titles') setProgress((previous) => ({ ...previous, phase: 'stopping' }));
+              }}
                 style={{
                   width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem',
                   padding: 'var(--space-4)', background: 'linear-gradient(135deg,#dc2626,#b91c1c)',
                   color: 'white', border: 'none', borderRadius: 999, fontWeight: 700, fontSize: '0.95rem',
-                  cursor: 'pointer', boxShadow: '0 8px 20px rgba(220,38,38,0.3)',
+                  cursor: titleStopping ? 'default' : 'pointer', boxShadow: '0 8px 20px rgba(220,38,38,0.3)',
                 }}>
-                <Square size={16} /> {t('admin.fetch.stopBtn')}
+                <Square size={16} /> {t(titleStopping ? 'admin.fetch.titleFetchStoppingShort' : 'admin.fetch.stopBtn')}
               </button>
             )}
             {progress && !running && (
@@ -1875,7 +1806,13 @@ export function AdminFetch() {
 
           {/* Progress stats */}
           {progress && (
-            <Section title={running ? t('admin.fetch.runningTitle') : t('admin.fetch.resultTitle')}>
+            <Section title={t(running ? 'admin.fetch.runningTitle'
+              : progress.outcome ? `admin.fetch.titleOutcome.${progress.outcome}` : 'admin.fetch.resultTitle')}>
+              {activeTab === 'titles' && running && titleProgressLabel && (
+                <p role="status" style={{ margin: '0 0 var(--space-3)', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {t(`admin.fetch.${titleProgressLabel}`)}
+                </p>
+              )}
               {(activeTab === 'titles' || activeTab === 'pornhwa' || activeTab === 'jikan') && running && (
                 <div style={{ marginBottom: 'var(--space-4)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-tertiary)', marginBottom: 6 }}>

@@ -286,7 +286,8 @@ export function TierListCommentSection({ listId, listOwnerId, pick }) {
                     setReplyDraft(event.target.value);
                     setReplyError('');
                   }}
-                  placeholder={pick(`ตอบกลับ ${authorName}...`, `Reply to ${authorName}...`)}
+                  aria-label={pick(`ตอบกลับ ${authorName}`, `Reply to ${authorName}`)}
+                  placeholder={pick('เขียนคำตอบ', 'Write a reply')}
                   maxLength={500}
                   rows={2}
                   disabled={isSubmitting}
@@ -333,7 +334,8 @@ export function TierListCommentSection({ listId, listOwnerId, pick }) {
               setDraft(event.target.value);
               setError('');
             }}
-            placeholder={pick('เขียนความคิดเห็น...', 'Write a comment...')}
+            aria-label={pick('ความคิดเห็น', 'Comment')}
+            placeholder={pick('เขียนความคิดเห็น', 'Write a comment')}
             maxLength={500}
             rows={3}
             disabled={isSubmitting}

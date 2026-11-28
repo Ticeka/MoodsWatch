@@ -59,7 +59,7 @@ export function TierListManageTemplatesSection({
             const templateCoverArtwork = getTemplatePreviewArtworkSource(template, templateCoverFallback);
 
             return (
-              <article key={template.id} className="glass-heavy tierlist-manage-card">
+              <article key={template.id} className="tierlist-manage-card">
                 <div
                   className={`tierlist-manage-card-cover${normalizeTemplatePreviewFit(template.previewArtworkFit) === 'contain' ? ' is-contain' : ''}`}
                   style={getTemplatePreviewMediaStyle(template)}
@@ -103,43 +103,50 @@ export function TierListManageTemplatesSection({
                     </div>
                   ) : null}
                   {isEditing ? (
-                    <div className="tierlist-manage-edit-form">
+                    <form
+                      id={`tierlist-template-edit-${template.id}`}
+                      className="tierlist-manage-edit-form"
+                      onSubmit={(event) => { event.preventDefault(); onSaveTemplateMeta(template); }}
+                    >
                       <label className="tierlist-field">
                         <span>{pick('ชื่อเทมเพลต', 'Template name')}</span>
-                        <input value={draftTitle} onChange={(event) => onDraftTitleChange(event.target.value)} />
+                        <input autoFocus required value={draftTitle} onChange={(event) => onDraftTitleChange(event.target.value)} />
                       </label>
                       <label className="tierlist-field">
                         <span>{pick('คำอธิบาย', 'Description')}</span>
-                        <input value={draftDescription} onChange={(event) => onDraftDescriptionChange(event.target.value)} />
+                        <textarea rows={3} value={draftDescription} onChange={(event) => onDraftDescriptionChange(event.target.value)} />
                       </label>
-                    </div>
+                    </form>
                   ) : null}
                   <div className="tierlist-manage-actions">
-                    <Link className="btn btn-primary btn-sm tierlist-manage-action-primary" to={`/tierlist/template/${template.id}`}>
-                      {pick('เปิดเทมเพลต', 'Open')}
-                    </Link>
                     {isEditing ? (
                       <div className="tierlist-manage-action-icons">
                         <Button
                           size="sm"
                           variant="primary"
                           className="tierlist-manage-action-primary"
-                          onClick={() => onSaveTemplateMeta(template)}
-                          disabled={isSavingId === `template:${template.id}:edit`}
+                          type="submit"
+                          form={`tierlist-template-edit-${template.id}`}
+                          disabled={Boolean(isSavingId)}
                         >
                           {isSavingId === `template:${template.id}:edit` ? pick('บันทึก...', 'Saving...') : pick('บันทึก', 'Save')}
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={onStopEditing}>
+                        <Button size="sm" variant="ghost" disabled={Boolean(isSavingId)} onClick={onStopEditing}>
                           {pick('ยกเลิก', 'Cancel')}
                         </Button>
                       </div>
                     ) : (
                       <div className="tierlist-manage-action-icons">
+                        <Link className="btn btn-primary btn-sm" to={`/tierlist/template/${template.id}`}>
+                          {pick('เปิดเทมเพลต', 'Open template')}
+                        </Link>
                         <Button
                           size="sm"
                           variant="ghost"
                           title={pick('แก้ไขชื่อและคำอธิบาย', 'Edit name & description')}
+                          aria-label={pick('แก้ไขชื่อและคำอธิบาย', 'Edit name and description')}
                           onClick={() => onBeginEditing('template', template)}
+                          disabled={Boolean(isSavingId)}
                         >
                           <Pencil size={14} />
                         </Button>
@@ -147,8 +154,9 @@ export function TierListManageTemplatesSection({
                           size="sm"
                           variant="ghost"
                           title={template.isPublic ? pick('ทำเป็นส่วนตัว', 'Make Private') : pick('เผยแพร่', 'Publish')}
+                          aria-label={template.isPublic ? pick('ทำเป็นส่วนตัว', 'Make private') : pick('เผยแพร่', 'Publish')}
                           onClick={() => onToggleTemplateVisibility(template)}
-                          disabled={isSavingId === savingKey}
+                          disabled={Boolean(isSavingId)}
                         >
                           {isSavingId === savingKey ? <Loader2 size={14} className="animate-spin" /> : (template.isPublic ? <EyeOff size={14} /> : <Eye size={14} />)}
                         </Button>
@@ -156,9 +164,10 @@ export function TierListManageTemplatesSection({
                           size="sm"
                           variant="ghost"
                           className="tierlist-manage-icon-danger"
+                          aria-label={pick('ลบเทมเพลต', 'Delete template')}
                           title={linkedCount > 0 ? pick('ลบแล้วลิสต์ที่ผูกจะเปลี่ยนเป็นลิสต์เดี่ยว', 'Deleting converts linked rankings to standalone') : pick('ลบเทมเพลต', 'Delete template')}
                           onClick={() => onDeleteTemplate(template)}
-                          disabled={isSavingId === `template:${template.id}:delete`}
+                          disabled={Boolean(isSavingId)}
                         >
                           {isSavingId === `template:${template.id}:delete` ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
                         </Button>

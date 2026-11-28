@@ -1,5 +1,6 @@
 // MoodsWatch recommendation engine backed only by canonical_titles in Supabase
 import {
+  fetchDiscoverCatalogTitles,
   fetchDiscoverSearchResults,
   fetchDiscoverSimilarCandidates,
   fetchDiscoverTitleById,
@@ -32,6 +33,7 @@ import {
   scoreSimilarityAgainstLiked,
 } from './recommendationEngine.js';
 import { sortTitlesCollection } from '@/shared/lib/titleSorting';
+import { MOOD_BY_ID } from '@/shared/data/moods';
 import { filterTitlesForAgeGate } from '@/shared/lib/ageGate';
 import {
   buildRecommendationState,
@@ -47,11 +49,11 @@ const DEFAULT_CATALOG_MAX_ROWS = null;
 // Uses the lightweight SEARCH_SELECT (no trailers/banner/tags) and pushes
 // filtering to PostgreSQL so the first search doesn't block on a full
 // catalog download.
-async function fetchSearchResultsFromDB({ query = '', type = 'all', page = 1, pageSize = DEFAULT_PAGE_SIZE, showAdult = false } = {}) {
+async function fetchSearchResultsFromDB({ query = '', type = 'all', page = 1, pageSize = DEFAULT_PAGE_SIZE, showAdult = false, sortBy, signal } = {}) {
   const safePage = Math.max(1, page);
   const safePageSize = Math.max(1, pageSize);
   const chunkSize = Math.max(120, safePageSize * 4);
-  const allRecords = await fetchDiscoverSearchResults({ query, type, chunkSize, showAdult, limit: 120 });
+  const allRecords = await fetchDiscoverSearchResults({ query, type, chunkSize, showAdult, sortBy, signal, limit: 120 });
 
   const dedupedItems = collapseTitlesByFranchise(allRecords);
   const start = (safePage - 1) * safePageSize;
@@ -141,32 +143,33 @@ function filterTitlesByTag(titles, tag) {
   });
 }
 
-export async function listTitles({ type = 'all', query = '', tag = '', sortBy = 'popularity', page = 1, pageSize = DEFAULT_PAGE_SIZE, showAdult = true } = {}) {
+export async function listTitles({ type = 'all', query = '', tag = '', sortBy = 'popularity', page = 1, pageSize = DEFAULT_PAGE_SIZE, showAdult = true, signal } = {}) {
   const normalizedQuery = query.trim();
-  const shouldUseCatalogSearch = tag.trim() || normalizedQuery.length >= 2;
-
-  if (!shouldUseCatalogSearch) {
-    return fetchTitlesPageFromSupabase({ type, query, sortBy, page, pageSize, showAdult });
+  const normalizedTag = tag.trim().toLowerCase();
+  const moodTag = normalizedTag === 'exceptional' ? 'op-mc' : normalizedTag;
+  const moodId = moodTag && Object.hasOwn(MOOD_BY_ID, moodTag) ? moodTag : undefined;
+  if ((!normalizedTag || moodId) && normalizedQuery.length < 2) {
+    return fetchTitlesPageFromSupabase({ type, query, sortBy, page, pageSize, showAdult, moodId, signal });
   }
 
-  // Fast path: when the catalog cache is cold and we only have a text query
-  // (no tag filter), keep the search DB-side. Do not kick off a background
-  // full-catalog download from a simple query.
-  if (!isCatalogCacheWarmApi() && !tag.trim() && normalizedQuery.length >= 2) {
-    return fetchSearchResultsFromDB({ query: normalizedQuery, type, page, pageSize, showAdult });
+  // Use current database results for Newest, and avoid warming the catalog for a simple search.
+  if (!normalizedTag && (sortBy === 'year' || !isCatalogCacheWarmApi())) {
+    return fetchSearchResultsFromDB({ query: normalizedQuery, type, page, pageSize, showAdult, sortBy, signal });
   }
 
-  // Rich path: client-side matching with genres/tags/moods (requires cached catalog)
-  let titles = await getAllTitlesApi();
+  // Keyword matching within a mood still searches aliases, genres, and tags.
+  let titles = moodId
+    ? await fetchDiscoverCatalogTitles({ type, moodId, showAdult, signal })
+    : await getAllTitlesApi();
   titles = filterTitlesForAgeGate(titles, showAdult);
   const filtered = sortTitlesCollection(sortTitles(
     filterTitlesByQuery(
-      filterTitlesByTag(filterByDisplayType(titles, type), tag),
+      filterTitlesByTag(filterByDisplayType(titles, type), moodId ? '' : normalizedTag),
       normalizedQuery
     )
   ), sortBy);
   const searchIntent = getSearchIntent(normalizedQuery);
-  const ranked = normalizedQuery.length >= 2
+  const ranked = normalizedQuery.length >= 2 && sortBy === 'popularity'
     ? sortBySearchRelevance(filtered, normalizedQuery, (title) => buildTitleSearchCandidates(title, searchIntent), (left, right) => (
       Number(right.popularity || 0) - Number(left.popularity || 0)
     ))

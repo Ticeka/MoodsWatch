@@ -3,206 +3,132 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
-const allowedParams = [
-  'page',
-  'limit',
-  'status',
-  'orientation',
-  'dataStatus',
-  'search',
-  'minRating',
-  'minRatings',
-  'sort',
-  'order',
-  'tags',
-  'releaseYear[gte]',
-  'releaseYear[lte]',
+
+const listParams = [
+  'page', 'limit', 'status', 'orientation', 'dataStatus', 'search', 'minRating',
+  'minRatings', 'sort', 'order', 'tags', 'releaseYear[gte]', 'releaseYear[lte]',
 ];
-const allowedCharacterParams = [
+const characterParams = [
   'name', 'page', 'limit', 'sort', 'order', 'tags', 'tagMode', 'pornhwaId', 'pornhwaSlug',
 ];
 
-function jsonResponse(payload: unknown, status = 200) {
+function jsonResponse(payload: unknown, status = 200, retryAfter?: string | null) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       ...corsHeaders,
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
+      ...(retryAfter ? { 'Retry-After': retryAfter } : {}),
     },
   });
 }
 
-function buildUpstreamUrl(body: Record<string, unknown>, apiKey?: string) {
-  const url = new URL('https://pornhwadb.com/api/v1/pornhwa');
+async function requireStaff(request: Request) {
+  const authorization = request.headers.get('Authorization');
+  if (!authorization || !/^Bearer\s+\S+$/i.test(authorization)) {
+    return jsonResponse({ error: 'Sign in to fetch PornhwaDB data' }, 401);
+  }
 
-  for (const key of allowedParams) {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return jsonResponse({ error: 'Unable to verify staff access' }, 503);
+  }
+
+  try {
+    const role = await fetch(new URL('/rest/v1/rpc/is_staff_user', supabaseUrl), {
+      method: 'POST',
+      headers: { authorization, apikey: supabaseAnonKey, 'content-type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(5_000)]),
+    });
+    if (role.status === 401) return jsonResponse({ error: 'Sign in again to fetch PornhwaDB data' }, 401);
+    if (role.status === 403) return jsonResponse({ error: 'Staff access required' }, 403);
+    if (role.ok) return await role.json() === true ? null : jsonResponse({ error: 'Staff access required' }, 403);
+  } catch {
+    return jsonResponse({ error: 'Unable to verify staff access' }, 503);
+  }
+  return jsonResponse({ error: 'Unable to verify staff access' }, 503);
+}
+
+function upstreamUrl(path: string, body: Record<string, unknown>) {
+  const api = 'https://pornhwadb.com/api/v1';
+  if (path === 'title-characters') {
+    const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
+    return slug ? new URL(`${api}/pornhwa/${encodeURIComponent(slug)}/characters`) : null;
+  }
+  if (path !== 'list' && path !== 'characters') return null;
+
+  const url = new URL(path === 'list' ? `${api}/pornhwa` : `${api}/characters`);
+  for (const key of path === 'list' ? listParams : characterParams) {
     const value = body[key];
-    if (value === undefined || value === null || value === '') continue;
-
+    if ((typeof value !== 'string' || value === '') && typeof value !== 'number') continue;
     if (key === 'limit') {
-      const clamped = Math.min(100, Math.max(1, Number(value) || 1));
-      url.searchParams.set(key, String(clamped));
-      continue;
+      url.searchParams.set(key, String(Math.min(100, Math.max(1, Math.trunc(Number(value)) || 1))));
+    } else {
+      url.searchParams.set(key, String(value));
     }
-
-    url.searchParams.set(key, String(value));
   }
-
-  if (apiKey) {
-    url.searchParams.set('api_key', apiKey);
-  }
-
   return url;
 }
 
-function buildCharacterSearchUrl(body: Record<string, unknown>, apiKey?: string) {
-  const url = new URL('https://pornhwadb.com/api/v1/characters');
-  for (const key of allowedCharacterParams) {
-    const value = body[key];
-    if (value === undefined || value === null || value === '') continue;
-    if (key === 'limit') {
-      const clamped = Math.min(100, Math.max(1, Number(value) || 1));
-      url.searchParams.set(key, String(clamped));
-      continue;
-    }
-    url.searchParams.set(key, String(value));
-  }
-  if (apiKey) url.searchParams.set('api_key', apiKey);
-  return url;
-}
-
-function normalizePornhwaTag(value: unknown) {
+function normalizeTag(value: unknown) {
   return String(value || '').trim().toLowerCase();
 }
 
-function normalizeApiKey(value: string | undefined) {
-  return String(value || '')
-    .trim()
-    .replace(/^Bearer\s+/i, '')
-    .replace(/^['"]|['"]$/g, '');
-}
-
-function isBoysLovePornhwa(entry: Record<string, unknown>) {
-  const rawGenreTags = Array.isArray(entry.genreTags) ? entry.genreTags : [];
-  const rawTags = Array.isArray(entry.tags) ? entry.tags : [];
-  const tags = [entry.orientation, ...rawGenreTags, ...rawTags].map(normalizePornhwaTag);
-
-  return tags.some((tag) => ['yaoi', 'boys love', 'boys-love', 'bl', 'shounen ai', 'shonen ai'].includes(tag));
+function isBoysLove(entry: Record<string, unknown>) {
+  const genres = Array.isArray(entry.genreTags) ? entry.genreTags : [];
+  const tags = Array.isArray(entry.tags) ? entry.tags : [];
+  return [entry.orientation, ...genres, ...tags].map(normalizeTag)
+    .some((tag) => ['yaoi', 'boys love', 'boys-love', 'bl', 'shounen ai', 'shonen ai'].includes(tag));
 }
 
 Deno.serve(async (request) => {
-  if (request.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
+
+  const accessError = await requireStaff(request);
+  if (accessError) return accessError;
+
+  const apiKey = Deno.env.get('PORNHWADB_API_KEY')?.trim();
+  if (!apiKey) return jsonResponse({ error: 'Set the PORNHWADB_API_KEY server secret' }, 503);
+
+  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return jsonResponse({ error: 'Invalid JSON body' }, 400);
   }
-
-  if (request.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+  const path = typeof body.path === 'string' ? body.path : 'list';
+  if (path === 'list' && normalizeTag(body.orientation) === 'yaoi') {
+    return jsonResponse({ error: 'Yaoi requests are blocked by catalog policy' }, 400);
   }
+  const url = upstreamUrl(path, body);
+  if (!url) return jsonResponse({ error: 'Invalid PornhwaDB route or missing title slug' }, 400);
 
-  const storedPornhwaDbApiKey = normalizeApiKey(Deno.env.get('PORNHWADB_API_KEY'));
-
-  let body: Record<string, unknown> = {};
   try {
-    body = await request.json();
-  } catch {
-    body = {};
-  }
-
-  const pornhwaDbApiKey = normalizeApiKey(
-    typeof body.apiKey === 'string' && body.apiKey
-      ? body.apiKey
-      : storedPornhwaDbApiKey
-  );
-
-  if (!pornhwaDbApiKey) {
-    return jsonResponse({ error: 'Missing PornhwaDB API key' }, 400);
-  }
-
-  if (!pornhwaDbApiKey.startsWith('pwdb_')) {
-    return jsonResponse({ error: 'PornhwaDB API key must start with pwdb_' }, 400);
-  }
-
-  const requestPath = typeof body.path === 'string' ? body.path.trim() : 'list';
-
-  if (requestPath === 'characters') {
-    const upstreamUrl = buildCharacterSearchUrl(body, pornhwaDbApiKey);
-    const upstreamResponse = await fetch(upstreamUrl, {
-      headers: { accept: 'application/json' },
+    const upstream = await fetch(url, {
+      headers: { accept: 'application/json', 'X-API-Key': apiKey },
+      redirect: 'error',
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]),
     });
-    const responseText = await upstreamResponse.text();
-    return new Response(responseText, {
-      status: upstreamResponse.status,
-      headers: {
-        ...corsHeaders,
-        'Content-Type': upstreamResponse.headers.get('content-type') || 'application/json',
-        'Cache-Control': 'no-store',
-      },
-    });
+    if (upstream.status === 401 || upstream.status === 403) {
+      return jsonResponse({ error: 'PornhwaDB rejected the server API key' }, 502);
+    }
+    if (upstream.status === 429) {
+      return jsonResponse({ error: 'PornhwaDB rate limit reached. Try again shortly.' }, 429, upstream.headers.get('Retry-After'));
+    }
+    if (!upstream.ok) {
+      return jsonResponse({ error: `PornhwaDB returned HTTP ${upstream.status}` }, upstream.status >= 500 ? 502 : upstream.status);
+    }
+
+    const payload = await upstream.json().catch(() => null);
+    if (!Array.isArray(payload?.data)) return jsonResponse({ error: 'Invalid PornhwaDB response' }, 502);
+    if (path !== 'list') return jsonResponse(payload);
+    return jsonResponse({ ...payload, data: payload.data.filter((entry: Record<string, unknown>) => !isBoysLove(entry)) });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      return jsonResponse({ error: 'PornhwaDB request timed out' }, 504);
+    }
+    return jsonResponse({ error: 'Unable to reach PornhwaDB' }, 502);
   }
-
-  if (requestPath === 'title-characters') {
-    const slug = typeof body.slug === 'string' ? body.slug.trim() : '';
-    if (!slug) return jsonResponse({ error: 'slug is required for title-characters' }, 400);
-    const url = new URL(`https://pornhwadb.com/api/v1/pornhwa/${encodeURIComponent(slug)}/characters`);
-    if (pornhwaDbApiKey) url.searchParams.set('api_key', pornhwaDbApiKey);
-    const upstreamResponse = await fetch(url, { headers: { accept: 'application/json' } });
-    const responseText = await upstreamResponse.text();
-    return new Response(responseText, {
-      status: upstreamResponse.status,
-      headers: {
-        ...corsHeaders,
-        'Content-Type': upstreamResponse.headers.get('content-type') || 'application/json',
-        'Cache-Control': 'no-store',
-      },
-    });
-  }
-
-  if (normalizePornhwaTag(body.orientation) === 'yaoi') {
-    return jsonResponse({ error: 'Yaoi requests are blocked by policy' }, 400);
-  }
-
-  const upstreamUrl = buildUpstreamUrl(body, pornhwaDbApiKey);
-  const upstreamResponse = await fetch(upstreamUrl, {
-    headers: {
-      accept: 'application/json',
-    },
-  });
-
-  const responseText = await upstreamResponse.text();
-
-  if (!upstreamResponse.ok) {
-    return new Response(responseText, {
-      status: upstreamResponse.status,
-      headers: {
-        ...corsHeaders,
-        'Content-Type': upstreamResponse.headers.get('content-type') || 'application/json',
-        'Cache-Control': 'no-store',
-      },
-    });
-  }
-
-  let payload: Record<string, unknown> | null = null;
-  try {
-    payload = JSON.parse(responseText);
-  } catch {
-    payload = null;
-  }
-
-  if (payload && Array.isArray(payload.data)) {
-    payload = {
-      ...payload,
-      data: payload.data.filter((entry) => !isBoysLovePornhwa(entry as Record<string, unknown>)),
-    };
-    return jsonResponse(payload, upstreamResponse.status);
-  }
-
-  return new Response(responseText, {
-    status: upstreamResponse.status,
-    headers: {
-      ...corsHeaders,
-      'Content-Type': upstreamResponse.headers.get('content-type') || 'application/json',
-      'Cache-Control': 'no-store',
-    },
-  });
 });

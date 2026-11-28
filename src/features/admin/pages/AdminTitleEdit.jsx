@@ -417,7 +417,7 @@ export function AdminTitleEdit() {
       if (aniListSourceRef?.external_id) {
         const result = await fetchAniListGraphQL(ANILIST_TRAILER_QUERY, {
           id: Number(aniListSourceRef.external_id),
-        });
+        }, { allowDirectMediaById: true });
         media = result?.Media || null;
       } else if (searchTitle) {
         const result = await fetchAniListGraphQL(ANILIST_TRAILER_SEARCH_QUERY, {

@@ -47,7 +47,7 @@ export function TierListCommunityCard({
     .slice(0, 4);
 
   return (
-    <article className="glass-heavy tierlist-browse-card tierlist-community-card">
+    <article className="tierlist-browse-card tierlist-community-card">
       <div className="tierlist-community-preview">
         <div className="tierlist-card-count-badges">
           <span className="tierlist-card-count-badge">{pick(`${rankedCount} รายการ`, `${rankedCount} items`)}</span>
@@ -57,7 +57,7 @@ export function TierListCommunityCard({
             <div key={`${list.id}-${row.id}`} className="tierlist-community-preview-row">
               <span
                 className="tierlist-community-preview-label"
-                style={{ background: row.color }}
+                style={{ '--tier-preview-color': row.color }}
               >
                 {row.label}
               </span>

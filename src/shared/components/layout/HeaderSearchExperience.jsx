@@ -298,7 +298,6 @@ function HeaderSearchField({
     return (
       <div ref={formRef} className="drawer-search-wrap">
         <form className="drawer-search" onSubmit={submitGlobalSearch} role="search" aria-label={t('discover.searchInputLabel')}>
-          <Search size={16} className="drawer-search-icon" aria-hidden="true" />
           <label htmlFor="drawer-global-search" className="visually-hidden">{t('discover.searchInputLabel')}</label>
           <input
             id="drawer-global-search"
@@ -321,7 +320,7 @@ function HeaderSearchField({
               setIsOpen(true);
             }}
             onKeyDown={handleGlobalSearchKeyDown}
-            placeholder={t('discover.searchPlaceholder')}
+            placeholder={t('discover.searchLabel')}
             autoComplete="off"
           />
           {query ? (
@@ -335,8 +334,8 @@ function HeaderSearchField({
               <X size={15} aria-hidden="true" />
             </button>
           ) : null}
-          <button type="submit" className="drawer-search-submit">
-            {t('discover.searchLabel')}
+          <button type="submit" className="drawer-search-submit" aria-label={t('discover.searchLabel')} title={t('discover.searchLabel')}>
+            <Search size={16} aria-hidden="true" />
           </button>
         </form>
         <SearchAutocomplete
@@ -388,10 +387,9 @@ function HeaderSearchField({
         }}
         onKeyDown={handleGlobalSearchKeyDown}
         className="header-search-input"
-        placeholder={t('discover.searchPlaceholder')}
+        placeholder={t('discover.searchLabel')}
         autoComplete="off"
       />
-      <Search size={16} className="header-search-icon" aria-hidden="true" />
       {query ? (
         <button
           type="button"

@@ -1,12 +1,10 @@
-import { setTimeout as sleep } from 'node:timers/promises';
-import { fetchJikanMangaPage } from './jikan-client.mjs';
+import { fetchJikanMangaPage, mapJikanMangaStatus } from '../../src/shared/lib/jikan.js';
 import {
   createSyncRun,
   deriveMoodIds,
   ensureMoodSeed,
   finishSyncRun,
   inferSubtype,
-  mapStatus,
   slugify,
   upsertNormalizedTitle,
 } from './catalog-upsert.mjs';
@@ -42,7 +40,6 @@ function normalizeJikanManga(item) {
   const mediaType = 'manga';
   const genreNames = [
     ...(item.genres || []).map((genre) => genre.name),
-    ...(item.explicit_genres || []).map((genre) => genre.name),
     ...(item.themes || []).map((theme) => theme.name),
     ...(item.demographics || []).map((demo) => demo.name),
   ].filter(Boolean);
@@ -53,55 +50,55 @@ function normalizeJikanManga(item) {
     originLanguage: 'ko',
     sourceHints: [item.type, ...uniqueGenreNames],
   });
-  const canonicalTitle = item.title_english || item.title || item.title_japanese || `jikan-${item.mal_id}`;
-  const slugBase = item.title_english || item.title || item.title_japanese || `manhwa-${item.mal_id}`;
-  const avgScore = Number.isFinite(Number(item.score)) ? Number(item.score) * 10 : null;
+  const canonicalTitle = item.titleEnglish || item.title || item.titleJapanese || `jikan-${item.malId}`;
+  const slugBase = item.titleEnglish || item.title || item.titleJapanese || `manhwa-${item.malId}`;
+  const avgScore = Number.isFinite(item.score) ? Math.round(item.score * 10) : null;
 
   return {
     canonical: {
-      slug: `${slugify(slugBase) || 'manhwa'}-mal-${item.mal_id}`,
+      slug: `${slugify(slugBase) || 'manhwa'}-mal-${item.malId}`,
       canonical_title: canonicalTitle,
       type,
       subtype,
       origin_country: 'KR',
       origin_language: 'ko',
-      status: mapStatus(item.status, 'jikan'),
+      status: mapJikanMangaStatus(item.status),
       release_year: toYear(item.published?.from),
       chapters: item.chapters || null,
       volumes: item.volumes || null,
       episodes: null,
       duration_minutes: null,
       is_adult: true,
-      cover_image: item.images?.jpg?.large_image_url || item.images?.jpg?.image_url || null,
+      cover_image: item.images?.large || item.imageUrl || null,
       banner_image: null,
       synopsis: item.synopsis || null,
       avg_score: avgScore,
       mean_score: avgScore,
-      popularity_score: item.members || item.scored_by || null,
+      popularity_score: item.members || item.scoredBy || null,
       favorites_count: item.favorites || null,
       raw_payload: item,
       last_synced_at: new Date().toISOString(),
     },
     aliases: [
-      item.title_english && {
-        alias: item.title_english,
+      item.titleEnglish && {
+        alias: item.titleEnglish,
         language_code: 'en',
         alias_type: 'english',
         is_primary: true,
       },
-      item.title && item.title !== item.title_english && {
+      item.title && item.title !== item.titleEnglish && {
         alias: item.title,
         language_code: 'ja-Latn',
         alias_type: 'romaji',
-        is_primary: !item.title_english,
+        is_primary: !item.titleEnglish,
       },
-      item.title_japanese && {
-        alias: item.title_japanese,
+      item.titleJapanese && {
+        alias: item.titleJapanese,
         language_code: null,
         alias_type: 'native',
         is_primary: false,
       },
-      ...(item.title_synonyms || []).filter(Boolean).map((alias) => ({
+      ...(item.titleSynonyms || []).filter(Boolean).map((alias) => ({
         alias,
         language_code: null,
         alias_type: 'synonym',
@@ -121,25 +118,12 @@ function normalizeJikanManga(item) {
     staff: [],
     sourceRef: {
       provider: 'jikan',
-      external_id: String(item.mal_id),
+      external_id: String(item.malId),
       external_url: item.url || null,
       source_priority: 25,
       raw_payload: item,
     },
   };
-}
-
-function hasNextPage(result, page) {
-  if (typeof result?.pagination?.has_next_page === 'boolean') {
-    return result.pagination.has_next_page;
-  }
-
-  const lastVisiblePage = Number(result?.pagination?.last_visible_page || 0);
-  if (lastVisiblePage > 0) {
-    return page < lastVisiblePage;
-  }
-
-  return Array.isArray(result?.data) && result.data.length > 0;
 }
 
 async function main() {
@@ -160,15 +144,14 @@ async function main() {
         direction: args.direction,
       });
 
-      for (const item of result.data || []) {
+      for (const item of result.data) {
         const normalized = normalizeJikanManga(item);
         await upsertNormalizedTitle('jikan', normalized);
         imported += 1;
         console.log(`Imported ${normalized.canonical.canonical_title}`);
       }
 
-      if (!hasNextPage(result, page)) break;
-      await sleep(450);
+      if (!result.hasNextPage) break;
     }
 
     await finishSyncRun(runId, { status: 'completed', records_processed: imported });

@@ -33,7 +33,6 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
   const { user, signOut } = useAuth();
   const supportConfig = useSupportConfig();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
   const [globalSearch, setGlobalSearch] = useState(() => (
@@ -117,25 +116,6 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
   }, [isDiscoverActive, performFallbackSearch]);
 
   useEffect(() => {
-    let frameId = null;
-    let lastScrolled = false;
-
-    const updateScrolled = () => {
-      frameId = null;
-      const nextScrolled = window.scrollY > 20;
-      if (nextScrolled !== lastScrolled) {
-        lastScrolled = nextScrolled;
-        setScrolled(nextScrolled);
-      }
-    };
-
-    const handleScroll = () => {
-      if (frameId !== null) {
-        return;
-      }
-      frameId = window.requestAnimationFrame(updateScrolled);
-    };
-
     const handleClickOutside = (event) => {
       if (
         dropdownRef.current && !dropdownRef.current.contains(event.target) &&
@@ -145,17 +125,8 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
       }
     };
 
-    updateScrolled();
-    window.addEventListener('scroll', handleScroll, { passive: true });
     document.addEventListener('mousedown', handleClickOutside);
-
-    return () => {
-      if (frameId !== null) {
-        window.cancelAnimationFrame(frameId);
-      }
-      window.removeEventListener('scroll', handleScroll);
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
+    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   useEffect(() => {
@@ -233,7 +204,7 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
 
   return (
     <>
-      <header className={`header glass ${scrolled ? 'header-scrolled' : ''}`}>
+      <header className="header">
         <div className="container header-content">
           <Link to="/" className="logo" onClick={closeMobileMenu}>
             <span className="logo-icon">
@@ -283,22 +254,22 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
           )}
 
           <nav className="desktop-nav" aria-label={t('layout.mainNav')}>
-            <Link to="/" className={`nav-link ${isActive('/') ? 'active' : ''}`} onClick={closeMobileMenu}>
+            <Link to="/" className={`nav-link ${isActive('/') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.home')}>
               <Home size={16} /><span className="nav-link-label">{t('layout.home')}</span>
             </Link>
-            <Link to="/discover" className={`nav-link ${isActive('/discover') ? 'active' : ''}`} onClick={closeMobileMenu}>
+            <Link to="/discover" className={`nav-link ${isActive('/discover') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.discover')}>
               <Search size={16} /><span className="nav-link-label">{t('layout.discover')}</span>
             </Link>
-            <Link to="/battle" className={`nav-link ${isActive('/battle') ? 'active' : ''}`} onClick={closeMobileMenu}>
+            <Link to="/battle" className={`nav-link ${isActive('/battle') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.battle')}>
               <BattleVsIcon size={17} /><span className="nav-link-label">{t('layout.battle')}</span>
             </Link>
-            <Link to="/tierlist" className={`nav-link ${isTierListActive ? 'active' : ''}`} onClick={closeMobileMenu}>
+            <Link to="/tierlist" className={`nav-link ${isTierListActive ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.tierlist')}>
               <ListOrdered size={16} /><span className="nav-link-label">{t('layout.tierlist')}</span>
             </Link>
-            <Link to="/party" className={`nav-link ${isActive('/party') ? 'active' : ''}`} onClick={closeMobileMenu}>
+            <Link to="/party" className={`nav-link ${isActive('/party') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.party')}>
               <Users2 size={17} /><span className="nav-link-label">{t('layout.party')}</span>
             </Link>
-            <Link to="/watchlist" className={`nav-link ${isActive('/watchlist') ? 'active' : ''}`} onClick={closeMobileMenu}>
+            <Link to="/watchlist" className={`nav-link ${isActive('/watchlist') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.watchlist')}>
               <BookMarked size={16} /><span className="nav-link-label">{t('layout.watchlist')}</span>
             </Link>
           </nav>

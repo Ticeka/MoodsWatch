@@ -63,6 +63,8 @@ function applySort(query, sortBy) {
   if (sortBy === 'year') {
     return query
       .order('release_year', { ascending: false, nullsFirst: false })
+      .order('start_date', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false, nullsFirst: false })
       .order('popularity_score', { ascending: false, nullsFirst: false })
       .order('id', { ascending: true });
   }
@@ -80,6 +82,10 @@ function applySort(query, sortBy) {
 export async function fetchDiscoverCatalogTitles({
   maxRows = null,
   select = CANONICAL_TITLE_BROWSE_SELECT,
+  type = 'all',
+  moodId,
+  showAdult,
+  signal,
 } = {}) {
   ensureSupabaseConnected();
 
@@ -97,6 +103,11 @@ export async function fetchDiscoverCatalogTitles({
       .select(select)
       .order('id', { ascending: true })
       .limit(remaining);
+
+    query = applyTypeFilter(query, type);
+    if (moodId) query = query.contains('moods_cache', JSON.stringify([{ mood_id: moodId }]));
+    if (showAdult != null) query = query.eq('is_adult', Boolean(showAdult));
+    if (signal) query = query.abortSignal(signal);
 
     if (lastId !== null) {
       query = query.gt('id', lastId);
@@ -193,6 +204,8 @@ export async function fetchDiscoverTitlesPage({
   page = 1,
   pageSize = 20,
   showAdult = true,
+  moodId,
+  signal,
 } = {}) {
   ensureSupabaseConnected();
 
@@ -203,10 +216,12 @@ export async function fetchDiscoverTitlesPage({
 
   let titleQuery = supabase
     .from('canonical_titles')
-    .select(CANONICAL_TITLE_BROWSE_SELECT, { count: 'planned' });
+    .select(CANONICAL_TITLE_BROWSE_SELECT, { count: moodId || sortBy === 'year' ? 'exact' : 'planned' });
 
   titleQuery = applyTypeFilter(titleQuery, type);
   titleQuery = titleQuery.eq('is_adult', Boolean(showAdult));
+  if (moodId) titleQuery = titleQuery.contains('moods_cache', JSON.stringify([{ mood_id: moodId }]));
+  if (signal) titleQuery = titleQuery.abortSignal(signal);
 
   const normalizedQuery = query.trim();
   if (normalizedQuery.length >= 2) {
@@ -234,6 +249,8 @@ export async function fetchDiscoverSearchResults({
   chunkSize = 120,
   showAdult = false,
   limit = null,
+  sortBy = 'popularity',
+  signal,
 } = {}) {
   ensureSupabaseConnected();
 
@@ -250,13 +267,14 @@ export async function fetchDiscoverSearchResults({
 
     titleQuery = applyTypeFilter(titleQuery, type);
     titleQuery = titleQuery.eq('is_adult', Boolean(showAdult));
+    if (signal) titleQuery = titleQuery.abortSignal(signal);
 
     if (normalizedQuery.length >= 2) {
       const escapedQuery = normalizedQuery.replace(/[%_,]/g, '');
       titleQuery = titleQuery.or(`canonical_title.ilike.%${escapedQuery}%,slug.ilike.%${escapedQuery}%`);
     }
 
-    titleQuery = applySort(titleQuery, 'popularity');
+    titleQuery = applySort(titleQuery, sortBy);
 
     const { data, error, count } = await titleQuery.range(from, to);
     if (error) throw error;

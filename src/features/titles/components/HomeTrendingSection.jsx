@@ -1,5 +1,8 @@
 import React from 'react';
+import { ArrowRight, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { TitleCard } from '@/shared/components/ui/Card';
+import { EmptyState } from '@/shared/components/ui/EmptyState';
 import { SectionHeader } from '@/shared/components/ui/SectionHeader';
 import { SkeletonGrid } from '@/shared/components/ui/SkeletonGrid';
 import { SortSelect } from '@/shared/components/ui/SortSelect';
@@ -25,40 +28,56 @@ export function HomeTrendingSection({
         <SectionHeader
           title={t('home.trendingNow')}
           action={(
-            <div className="results-toolbar-actions" role="toolbar" aria-label={t('home.trendingToolbarAria')}>
-              <SortSelect
-                value={trendingSortBy}
-                onChange={onTrendingSortChange}
-                label={t('watchlist.sort')}
-                className="results-sorter"
-              >
-                {TITLE_SORT_OPTIONS.filter((option) => option.id !== 'match').map((option) => (
-                  <option key={option.id} value={option.id}>{t(option.labelKey)}</option>
-                ))}
-              </SortSelect>
-              <label className="hide-seen-toggle alt">
-                <input
-                  type="checkbox"
-                  checked={hideSeen}
-                  onChange={(event) => onHideSeenChange(event.target.checked)}
-                />
-                <span className="toggle-track">
-                  <span className="toggle-thumb"></span>
-                </span>
-                <span className="toggle-label">{t('home.hideSeen')}</span>
-              </label>
-            </div>
+            <details className="trending-options">
+              <summary className="home-options-summary">
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                {t('home.trendingOptions')}
+                <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <div className="trending-option-fields">
+                <SortSelect
+                  value={trendingSortBy}
+                  onChange={onTrendingSortChange}
+                  label={t('watchlist.sort')}
+                  className="results-sorter"
+                >
+                  {TITLE_SORT_OPTIONS.filter((option) => option.id !== 'match').map((option) => (
+                    <option key={option.id} value={option.id}>{t(option.labelKey)}</option>
+                  ))}
+                </SortSelect>
+                <label className="hide-seen-toggle alt">
+                  <input
+                    type="checkbox"
+                    checked={hideSeen}
+                    onChange={(event) => onHideSeenChange(event.target.checked)}
+                  />
+                  <span className="toggle-track">
+                    <span className="toggle-thumb"></span>
+                  </span>
+                  <span className="toggle-label">{t('home.hideSeen')}</span>
+                </label>
+              </div>
+            </details>
           )}
         />
 
         {isInitialLoad ? (
           <SkeletonGrid />
-        ) : (
+        ) : displayTrending.length > 0 ? (
           <div className="results-grid stagger-children">
             {displayTrending.map((title, index) => (
               <TitleCard key={title.id} title={title} priority={index < 4} />
             ))}
           </div>
+        ) : (
+          <EmptyState
+            message={t('home.trendingEmpty')}
+            action={(
+              <Link to="/discover" className="btn btn-outline btn-md">
+                {t('home.discoverLink')} <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            )}
+          />
         )}
       </div>
     </section>

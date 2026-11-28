@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, ChevronRight, Compass, Loader2, Music, Search } from 'lucide-react';
+import { ArrowUpRight, ChevronLeft, ChevronRight, Compass, Layers, Loader2, Search, X } from 'lucide-react';
 import { BROWSE_ENTITY_IDS_PER_TEMPLATE } from '@/features/tierlist/constants';
 import { getTemplateExplorerSummary } from '@/features/tierlist/lib/tierlistLabels';
 import { getBestEntityMapForIds, getEntityMap } from '@/features/tierlist/lib/tierlistBrowseHelpers';
@@ -24,6 +24,8 @@ function buildOwnerProfilePath(ownerUsername) {
 }
 
 export function TierListBrowseContent({
+  category,
+  categoryOptions,
   entityMaps,
   filteredTemplatesCount,
   hasActiveFilters,
@@ -31,6 +33,7 @@ export function TierListBrowseContent({
   handleRemixList,
   isCatalogHydrating,
   isLoading,
+  onCategoryChange,
   onClearFilters,
   onNextPage,
   onPreviousPage,
@@ -41,43 +44,69 @@ export function TierListBrowseContent({
   query,
   recentCommunityLists,
   sortBy,
+  typeControls,
 }) {
   return (
     <div className="tierlist-browse-main">
-      <div className="tierlist-browse-search-bar" role="group" aria-label={pick('ควบคุมการค้นหาเทมเพลต', 'Template search controls')}>
-        <input
-          value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
-          placeholder={pick('ค้นหา tier lists...', 'Search tier lists...')}
-          aria-label={pick('ค้นหาเทมเพลต', 'Search templates')}
-        />
-        <button type="button" className="tierlist-browse-search-icon" aria-hidden="true">
-          <Search size={16} />
-        </button>
-      </div>
+      <section className="tierlist-browse-content" aria-labelledby="tierlist-template-heading">
+        <div className="tierlist-hub-section-head">
+          <h2 id="tierlist-template-heading">{pick('สำรวจเทมเพลต', 'Explore templates')}</h2>
+          <span role="status" className="tierlist-browse-result-count">
+            {!isLoading && pick(`${filteredTemplatesCount} เทมเพลต`, `${filteredTemplatesCount} ${filteredTemplatesCount === 1 ? 'template' : 'templates'}`)}
+          </span>
+        </div>
+        <div className="tierlist-hub-controls" role="group" aria-label={pick('ค้นหาและกรองเทมเพลต', 'Search and filter templates')}>
+          {typeControls}
+          <div className="tierlist-hub-filter-row">
+            <div className="tierlist-hub-search-field">
+              <label htmlFor="tierlist-template-query">{pick('ค้นหาเทมเพลต', 'Search templates')}</label>
+              <div className="tierlist-hub-search">
+                <Search size={17} aria-hidden="true" />
+                <input
+                  id="tierlist-template-query"
+                  type="search"
+                  value={query}
+                  onChange={(event) => onQueryChange(event.target.value)}
+                  placeholder={pick('เช่น อนิเมะ', 'e.g. Anime')}
+                />
+                {query && (
+                  <button type="button" aria-label={pick('ล้างคำค้นหา', 'Clear search')} onClick={() => onQueryChange('')}>
+                    <X size={17} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+            {(categoryOptions.length > 1 || category !== 'all') && (
+              <label className="tierlist-hub-select">
+                <span>{pick('หมวดหมู่', 'Category')}</span>
+                <select value={category} onChange={(event) => onCategoryChange(event.target.value)}>
+                  {!categoryOptions.some(({ value }) => value === category) && <option value={category}>{category}</option>}
+                  {categoryOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+            )}
+            <SortSelect
+              value={sortBy}
+              onChange={onSortByChange}
+              label={pick('เรียงลำดับ', 'Sort by')}
+              className="tierlist-hub-select"
+            >
+              <option value="popular">{pick('ยอดนิยม', 'Popular')}</option>
+              <option value="newest">{pick('ใหม่ล่าสุด', 'Newest')}</option>
+              <option value="alphabet">{pick('ก–ฮ', 'A–Z')}</option>
+            </SortSelect>
+          </div>
+          {hasActiveFilters && (
+            <button className="tierlist-hub-clear" type="button" onClick={onClearFilters}>
+              {pick('ล้างตัวกรอง', 'Reset filters')}
+            </button>
+          )}
+        </div>
 
-      <div className="tierlist-browse-sort-row">
-        {!isLoading ? (
-          <span className="tierlist-browse-result-count">{filteredTemplatesCount} {pick('เทมเพลต', 'templates')}</span>
-        ) : null}
-        <SortSelect
-          value={sortBy}
-          onChange={onSortByChange}
-          label={pick('เรียงลำดับ', 'Sort')}
-          className="tierlist-browse-sorter"
-        >
-          <option value="popular">{pick('ยอดนิยม', 'Popular')}</option>
-          <option value="newest">{pick('ใหม่ล่าสุด', 'Newest')}</option>
-          <option value="alphabet">{pick('ก-ฮ', 'A-Z')}</option>
-        </SortSelect>
-      </div>
-
-      <section className="tierlist-browse-content">
         {isLoading ? (
           <TierListEmptyPanel
             icon={<Loader2 size={28} className="animate-spin" />}
             title={pick('กำลังโหลดเทมเพลต', 'Loading templates')}
-            message={pick('กำลังเตรียมเทมเพลตและอันดับล่าสุดจากชุมชน', 'Fetching templates and recent community rankings.')}
           />
         ) : pagedTemplates.items.length === 0 ? (
           <TierListEmptyPanel
@@ -85,18 +114,12 @@ export function TierListBrowseContent({
             title={pick('ยังไม่พบเทมเพลตที่ตรง', 'No matching templates')}
             message={
               hasActiveFilters
-                ? pick('ลองล้างคำค้นหา เปลี่ยนหมวดหมู่ หรือสลับการเรียงลำดับ', 'Try clearing your search, switching categories, or changing the sort order.')
+                ? pick('ลองใช้คำค้นสั้นลง หรือเลือกประเภทอื่น', 'Try a shorter search or a different type.')
                 : pick('ยังไม่มีเทมเพลตสาธารณะในตอนนี้', 'There are no public templates yet.')
             }
-            action={hasActiveFilters ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onClearFilters}
-              >
-                {pick('ล้างตัวกรอง', 'Clear filters')}
-              </Button>
-            ) : null}
+            action={!hasActiveFilters && (
+              <Link className="tierlist-hub-primary" to="/tierlist/create">{pick('สร้างเทมเพลต', 'Create a template')}</Link>
+            )}
           />
         ) : (
           <div className="tierlist-browse-grid">
@@ -123,16 +146,16 @@ export function TierListBrowseContent({
                     {coverArtwork ? (
                       <img
                         src={coverArtwork}
-                        alt={template.title}
+                        alt=""
                         draggable={false}
-                        loading={index < 3 ? 'eager' : 'lazy'}
+                        loading={index < 2 ? 'eager' : 'lazy'}
                         decoding="async"
-                        fetchPriority={index < 3 ? 'high' : 'auto'}
+                        fetchPriority={index === 0 ? 'high' : 'auto'}
                       />
                     ) : isCatalogHydrating ? (
                       <div className="tierlist-explorer-card-cover-loading" />
                     ) : (
-                      <div className="tierlist-explorer-card-cover-empty" />
+                      <div className="tierlist-explorer-card-cover-empty" aria-hidden="true"><Layers size={32} /></div>
                     )}
                     <div className="tierlist-explorer-card-cover-badges">
                       <span className="tierlist-explorer-card-tag">{explorerSummary.categoryLabel}</span>
@@ -140,8 +163,9 @@ export function TierListBrowseContent({
                     </div>
                   </div>
                   <div className="tierlist-explorer-card-body">
-                    <h3>{template.title}</h3>
+                    <h3><Link to={`/tierlist/template/${template.id}`}>{template.title}</Link></h3>
                     <span className="tierlist-explorer-card-stat">{explorerSummary.statLine}</span>
+                    {template.description && <p className="tierlist-explorer-card-description">{template.description}</p>}
                     {hasOwnerMeta ? (
                       <div className="tierlist-explorer-owner">
                         {ownerProfilePath ? (
@@ -176,11 +200,11 @@ export function TierListBrowseContent({
                       </div>
                     ) : null}
                     <div className="tierlist-explorer-card-actions">
-                      <Button size="sm" variant="primary" className="tierlist-explorer-btn-rank" onClick={() => handlePlayTemplate(template)}>
+                      <Button size="sm" variant="primary" className="tierlist-hub-primary" onClick={() => handlePlayTemplate(template)}>
                         {pick('จัดอันดับ', 'Rank')}
                       </Button>
-                      <Link className="tierlist-explorer-btn-view" to={`/tierlist/template/${template.id}`}>
-                        {pick('ดู', 'View')}
+                      <Link className="tierlist-hub-text-link" to={`/tierlist/template/${template.id}`} aria-label={pick(`ดูรายละเอียด ${template.title}`, `View ${template.title}`)}>
+                        {pick('รายละเอียด', 'Details')} <ArrowUpRight size={15} aria-hidden="true" />
                       </Link>
                     </div>
                   </div>
@@ -191,7 +215,7 @@ export function TierListBrowseContent({
         )}
 
         {pagedTemplates.totalPages > 1 ? (
-          <div className="tierlist-pagination">
+          <nav className="tierlist-pagination" aria-label={pick('หน้าเทมเพลต', 'Template pages')}>
             <Button
               size="sm"
               variant="ghost"
@@ -201,7 +225,7 @@ export function TierListBrowseContent({
             >
               {pick('ก่อนหน้า', 'Previous')}
             </Button>
-            <span>{pagedTemplates.page} / {pagedTemplates.totalPages}</span>
+            <span aria-current="page">{pagedTemplates.page} / {pagedTemplates.totalPages}</span>
             <Button
               size="sm"
               variant="ghost"
@@ -211,27 +235,14 @@ export function TierListBrowseContent({
             >
               {pick('ถัดไป', 'Next')}
             </Button>
-          </div>
+          </nav>
         ) : null}
       </section>
 
-      <section className="tierlist-browse-songs-section">
-        <Link className="tierlist-songs-banner glass-heavy" to="/tierlist/songs">
-          <div className="tierlist-songs-banner-icon"><Music size={28} /></div>
-          <div className="tierlist-songs-banner-copy">
-            <h2>{pick('จัดอันดับเพลงเปิด-ปิด', 'Rank Opening & Ending Songs')}</h2>
-            <p>{pick('เลือกเรื่องที่มีข้อมูลเพลง แล้วจัดอันดับ OP/ED ในแบบของคุณเอง', 'Pick a title with song data and build your own OP/ED tier list.')}</p>
-          </div>
-          <span className="btn btn-primary btn-sm">
-            {pick('ดูเทียร์ลิสต์เพลง', 'Explore Song Tier Lists')} <ArrowRight size={13} />
-          </span>
-        </Link>
-      </section>
-
       {recentCommunityLists.length > 0 ? (
-        <section className="tierlist-browse-community-section">
-          <div className="tierlist-section-head">
-            <h2>{pick('อันดับชุมชนล่าสุด', 'Fresh Community Rankings')}</h2>
+        <section className="tierlist-browse-community-section" aria-labelledby="tierlist-community-heading">
+          <div className="tierlist-hub-section-head">
+            <h2 id="tierlist-community-heading">{pick('อันดับจากชุมชน', 'Community rankings')}</h2>
           </div>
           <div className="tierlist-browse-grid">
             {recentCommunityLists.map((list) => (

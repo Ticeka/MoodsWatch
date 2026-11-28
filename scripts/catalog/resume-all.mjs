@@ -117,21 +117,11 @@ const steps = [
       '--sort=POPULARITY_DESC',
     ],
   ],
-  [
-    'scripts/catalog/ingest-jikan.mjs',
-    [
-      '--pages=8',
-      '--perPage=25',
-      '--orderBy=start_date',
-      '--direction=desc',
-      '--excludeBoysLove=true',
-    ],
-  ],
   ['scripts/catalog/dedupe-catalog.mjs', []],
 ];
 
 if (process.env.PORNHWADB_API_KEY) {
-  steps.splice(5, 0, [
+  steps.splice(4, 0, [
     'scripts/catalog/ingest-pornhwadb.mjs',
     [
       '--pages=10',

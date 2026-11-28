@@ -89,28 +89,97 @@ function buildThemeSongRows(titleId, matched) {
   });
 }
 
-async function upsertTitleByProvider(norm, provider, externalId, skipDuplicates) {
-  ensureSupabase();
+const ANILIST_IMPORT_MARKER = 'admin_anilist_import_pending';
+const ANILIST_IMPORT_FIELD = `importPending:raw_payload->${ANILIST_IMPORT_MARKER}`;
+const ANILIST_IMPORT_LEASE_MS = 30_000;
+const TITLE_METADATA_KEYS = {
+  title_aliases: ['alias,language_code,alias_type', (row) => JSON.stringify([row.alias, row.language_code || '', row.alias_type])],
+  title_genres: ['genre_name', (row) => String(row.genre_name || '').toLowerCase()],
+  title_tags: ['tag_name', (row) => String(row.tag_name || '').toLowerCase()],
+  title_moods: ['mood_id', (row) => row.mood_id],
+};
 
-  const { data: existingRef } = await supabase.from('title_source_refs').select('canonical_title_id')
-    .eq('provider', provider).eq('external_id', externalId).maybeSingle();
-  if (existingRef?.canonical_title_id && skipDuplicates) return 'skipped';
+async function addMissingTitleMetadata(table, rows, titleId, withinDeadline) {
+  if (!rows.length) return;
+  const [columns, rowKey] = TITLE_METADATA_KEYS[table];
+  const uniqueRows = new Map(rows.map((row) => [rowKey(row), row]));
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { data, error: lookupError } = await withinDeadline(supabase.from(table)
+      .select(columns).eq('canonical_title_id', titleId));
+    if (lookupError) throw lookupError;
+    for (const row of data || []) uniqueRows.delete(rowKey(row));
+    if (!uniqueRows.size) return;
+    const { error } = await withinDeadline(supabase.from(table).insert([...uniqueRows.values()]));
+    if (!error) return;
+    if (error.code !== '23505' || attempt > 0) throw error;
+  }
+}
+
+function aniListImportBusyError() {
+  const error = new Error('This title has an import in progress');
+  error.name = 'AniListImportBusyError';
+  return error;
+}
+
+async function upsertTitleByProvider(norm, provider, externalId, skipDuplicates, signal) {
+  ensureSupabase();
+  const isAniList = provider === 'anilist';
+  const withinDeadline = (query) => {
+    signal?.throwIfAborted();
+    return signal ? query.abortSignal(signal) : query;
+  };
+
+  const findSourceRef = () => withinDeadline(supabase.from('title_source_refs')
+    .select(isAniList ? `canonical_title_id,canonical_titles(${ANILIST_IMPORT_FIELD})` : 'canonical_title_id')
+    .eq('provider', provider).eq('external_id', externalId)).maybeSingle();
+  const findBySlug = () => withinDeadline(supabase.from('canonical_titles')
+    .select(isAniList ? `id,${ANILIST_IMPORT_FIELD}` : 'id').eq('slug', norm.canonical.slug)).maybeSingle();
+  const ownedPending = (marker) => isAniList && marker?.externalId === externalId ? marker : null;
+
+  const { data: existingRef, error: existingRefError } = await findSourceRef();
+  if (isAniList && existingRefError) throw existingRefError;
+  let priorPending = ownedPending(existingRef?.canonical_titles?.importPending);
+  if (existingRef?.canonical_title_id && skipDuplicates && !priorPending) return 'skipped';
 
   let titleId = existingRef?.canonical_title_id || null;
-  const wasExisting = !!titleId;
+  let wasExisting = !!titleId;
 
   if (!titleId) {
-    const { data: bySlug } = await supabase.from('canonical_titles').select('id').eq('slug', norm.canonical.slug).maybeSingle();
-    if (bySlug?.id && skipDuplicates) return 'skipped';
+    const { data: bySlug, error: slugError } = await findBySlug();
+    if (isAniList && slugError) throw slugError;
+    priorPending = ownedPending(bySlug?.importPending);
+    if (bySlug?.id && skipDuplicates && !priorPending) return 'skipped';
     titleId = bySlug?.id || null;
+    if (isAniList && titleId) wasExisting = true;
   }
 
-  if (titleId) {
-    const { error } = await supabase.from('canonical_titles').update(norm.canonical).eq('id', titleId);
+  const pendingImport = isAniList && (!titleId || Boolean(priorPending));
+  const pendingMarker = pendingImport ? {
+    [ANILIST_IMPORT_MARKER]: {
+      externalId,
+      token: crypto.randomUUID(),
+      leaseUntil: Date.now() + ANILIST_IMPORT_LEASE_MS,
+    },
+  } : null;
+
+  if (priorPending) {
+    if (priorPending.leaseUntil > Date.now()) throw aniListImportBusyError();
+    // Only one importer can resume this title. The lease outlasts the save deadline.
+    const { data, error } = await withinDeadline(supabase.from('canonical_titles').update({ raw_payload: pendingMarker })
+      .eq('id', titleId).eq('raw_payload', JSON.stringify({ [ANILIST_IMPORT_MARKER]: priorPending }))
+      .select('id')).maybeSingle();
+    if (error) throw error;
+    if (!data) throw aniListImportBusyError();
+  } else if (titleId) {
+    const { error } = await withinDeadline(supabase.from('canonical_titles').update(norm.canonical).eq('id', titleId));
     if (error) throw error;
   } else {
-    const { data, error } = await supabase.from('canonical_titles').upsert(norm.canonical, { onConflict: 'slug' }).select('id').single();
+    const createPayload = isAniList ? { ...norm.canonical, raw_payload: pendingMarker } : norm.canonical;
+    const insert = withinDeadline(supabase.from('canonical_titles')
+      .upsert(createPayload, { onConflict: 'slug', ignoreDuplicates: isAniList }).select('id'));
+    const { data, error } = await (isAniList ? insert.maybeSingle() : insert.single());
     if (error) throw error;
+    if (!data && isAniList) return 'skipped';
     titleId = data.id;
   }
 
@@ -120,19 +189,38 @@ async function upsertTitleByProvider(norm, provider, externalId, skipDuplicates)
     { table: 'title_tags', rows: norm.tags.map((t) => ({ canonical_title_id: titleId, ...t })) },
     { table: 'title_moods', rows: norm.moodIds.map((mood_id) => ({ canonical_title_id: titleId, mood_id })) },
   ]) {
-    const { error: delErr } = await supabase.from(table).delete().eq('canonical_title_id', titleId);
+    if (pendingImport) {
+      await addMissingTitleMetadata(table, rows, titleId, withinDeadline);
+      continue;
+    }
+    const { error: delErr } = await withinDeadline(supabase.from(table).delete().eq('canonical_title_id', titleId));
     if (delErr) throw delErr;
     if (rows.length) {
-      const { error: insErr } = await supabase.from(table).insert(rows);
+      const { error: insErr } = await withinDeadline(supabase.from(table).insert(rows));
       if (insErr) throw insErr;
     }
   }
 
-  const { error: refErr } = await supabase.from('title_source_refs').upsert(
+  const sourceRef = withinDeadline(supabase.from('title_source_refs').upsert(
     { canonical_title_id: titleId, ...norm.sourceRef, last_synced_at: new Date().toISOString(), fetched_at: new Date().toISOString() },
-    { onConflict: 'provider,external_id' },
-  );
-  if (refErr && refErr.code !== 'PGRST205') throw refErr;
+    { onConflict: 'provider,external_id', ignoreDuplicates: pendingImport },
+  ));
+  const { data: savedRef, error: refErr } = await (pendingImport
+    ? sourceRef.select('canonical_title_id').maybeSingle()
+    : sourceRef);
+  if (refErr && (isAniList || refErr.code !== 'PGRST205')) throw refErr;
+
+  if (pendingImport) {
+    if (!savedRef) {
+      const { data: linked, error: lookupError } = await findSourceRef();
+      if (lookupError) throw lookupError;
+      if (linked?.canonical_title_id !== titleId) throw new Error('AniList source already links to a different title');
+    }
+    const { error } = await withinDeadline(supabase.from('canonical_titles').update({ raw_payload: null })
+      .eq('id', titleId).eq('raw_payload', JSON.stringify(pendingMarker)));
+    if (error) throw error;
+    return 'imported';
+  }
 
   return wasExisting ? 'updated' : 'imported';
 }
@@ -160,8 +248,8 @@ export async function replaceTitleThemeSongs(titleId, matched) {
   };
 }
 
-export async function upsertTitle(norm, skipDuplicates) {
-  return upsertTitleByProvider(norm, 'anilist', norm.anilistId, skipDuplicates);
+export async function upsertTitle(norm, skipDuplicates, signal) {
+  return upsertTitleByProvider(norm, 'anilist', norm.anilistId, skipDuplicates, signal);
 }
 
 export async function upsertJikanTitle(norm, skipDuplicates) {
@@ -321,34 +409,6 @@ export async function upsertCharStaff(titleId, media, options = {}) {
     if (error) throw error;
   }
   return { chars: dedupedChars.length, staff: staff.length };
-}
-
-export async function fetchPornhwaDbCharactersViaProxy(slug, apiKey, signal) {
-  ensureSupabase();
-  const { data, error } = await supabase.functions.invoke('pornhwadb-proxy', {
-    body: { path: 'title-characters', slug, apiKey: apiKey || undefined },
-    signal,
-  });
-  if (error) {
-    if (typeof error.context?.json === 'function') {
-      try {
-        const payload = await error.context.json();
-        throw new Error(payload?.error || payload?.message || error.message || 'PornhwaDB characters fetch failed');
-      } catch (contextError) {
-        if (contextError instanceof Error && contextError.message) throw contextError;
-      }
-    }
-    if (typeof error.context?.text === 'function') {
-      try {
-        const message = await error.context.text();
-        if (message) throw new Error(message);
-      } catch (contextError) {
-        if (contextError instanceof Error && contextError.message) throw contextError;
-      }
-    }
-    throw new Error(error.message || 'PornhwaDB characters fetch failed');
-  }
-  return data;
 }
 
 export async function upsertPornhwaDbCharacters(titleId, characters) {

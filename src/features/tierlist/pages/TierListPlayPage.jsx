@@ -28,12 +28,17 @@ export function TierListPlayPage() {
   const [tierList, setTierList] = useState(null);
   const [query, setQuery] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
+  const [reloadVersion, setReloadVersion] = useState(0);
+  const [isUpdatingVisibility, setIsUpdatingVisibility] = useState(false);
+  const [isSavingRanking, setIsSavingRanking] = useState(false);
   const [songEntityMap, setSongEntityMap] = useState(new Map());
 
   useEffect(() => {
     if (isAuthLoading) return;
     let cancelled = false;
     async function load() {
+      setIsLoading(true);
       setLoadError('');
       setSongEntityMap(new Map());
       const initialTierList = String(location.state?.initialTierList?.id || '') === String(listId || '')
@@ -61,7 +66,7 @@ export function TierListPlayPage() {
       }
 
       if (!foundList) {
-        setLoadError(pick('ไม่พบเทียร์ลิสต์', 'Tier list not found'));
+        if (!cancelled) setLoadError(pick('ไม่พบเทียร์ลิสต์', 'Tier list not found'));
         return;
       }
 
@@ -209,12 +214,15 @@ export function TierListPlayPage() {
         }
       }
     }
-    load().catch((error) => {
-      if (cancelled) return;
-      setLoadError(error?.message || pick('โหลดเทียร์ลิสต์ไม่สำเร็จ', 'Failed to load tier list'));
-    });
+    load()
+      .catch((error) => {
+        if (!cancelled) setLoadError(error?.message || pick('โหลดเทียร์ลิสต์ไม่สำเร็จ', 'Failed to load tier list'));
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
     return () => { cancelled = true; };
-  }, [listId, location.state, pick, showAdult, user?.id, isAuthLoading]);
+  }, [listId, location.state, pick, showAdult, user?.id, isAuthLoading, reloadVersion]);
 
   const sourceTemplate = tierList?.templateId ? findTierTemplate(tierList.templateId, library) : null;
   const activeEntityType = normalizeCatalogEntityType(tierList?.entityType || sourceTemplate?.entityType);
@@ -255,7 +263,8 @@ export function TierListPlayPage() {
   );
 
   const handleToggleVisibility = async () => {
-    if (!tierList.isPublic && !hasMeaningfulTierRanking(tierList)) {
+    if (isUpdatingVisibility || isSavingRanking) return;
+    if (user?.id && !tierList.isPublic && !hasMeaningfulTierRanking(tierList)) {
       const totalEntityCount = [
         ...(tierList?.poolTitleIds || []),
         ...((tierList?.rows || []).flatMap((row) => row.titleIds || [])),
@@ -274,15 +283,20 @@ export function TierListPlayPage() {
       return;
     }
 
-    const next = { ...tierList, isPublic: !tierList.isPublic };
-    setTierList(next);
+    const next = user?.id ? { ...tierList, isPublic: !tierList.isPublic } : tierList;
+    setIsUpdatingVisibility(true);
     try {
       const savedLibrary = await saveTierList(next, null, { userId: user?.id || null });
       setLibrary(savedLibrary);
-      setTierList(findTierList(next.id, savedLibrary) || savedLibrary.lists[0] || next);
+      const saved = findTierList(next.id, savedLibrary) || savedLibrary.lists[0] || next;
+      setTierList(saved);
+      if (!user?.id) {
+        navigate('/login', { state: { from: { pathname: `/tierlist/play/${saved.id}` } } });
+      }
     } catch (error) {
-      setTierList(tierList);
       toast.error(error?.message || pick('บันทึกไม่สำเร็จ', 'Save failed'));
+    } finally {
+      setIsUpdatingVisibility(false);
     }
   };
 
@@ -309,23 +323,20 @@ export function TierListPlayPage() {
     }
   };
 
-  const isSongType = activeEntityType === THEME_SONG_ENTITY_TYPE || activeEntityType === YOUTUBE_ENTITY_TYPE;
-  const isWaitingForSongs = isSongType && songEntityMap.size === 0 && !loadError;
-  const isWaitingForPoolEntities = Boolean(tierList) && requiredEntityIds.length > 0 && !hasResolvedRequiredEntities && !loadError;
   const podium = useMemo(() => getTierListPodium(tierList, effectiveTitleById), [effectiveTitleById, tierList]);
   const progressMedal = useMemo(() => getTierListProgressMedal(tierList, pick), [pick, tierList]);
   const ProgressMedalIcon = progressMedal?.icon || null;
   const winner = podium[0] || null;
   const runnerUps = podium.slice(1, 3);
 
-  if (!tierList || isWaitingForSongs || isWaitingForPoolEntities) {
+  if (loadError || isLoading || isAuthLoading || !tierList) {
     return (
       <div className="tierlist-play-page">
         <section className="container tierlist-section">
           {loadError ? (
             <TierListErrorPanel
               message={loadError}
-              onRetry={() => window.location.reload()}
+              onRetry={() => setReloadVersion((version) => version + 1)}
               backLabel={pick('กลับไปหน้ารวม', 'Back to Browse')}
               backTo="/tierlist"
             />
@@ -333,11 +344,7 @@ export function TierListPlayPage() {
             <TierListEmptyPanel
               icon={<Loader2 size={28} className="animate-spin" />}
               title={pick('กำลังโหลดเทียร์ลิสต์', 'Loading tier list')}
-              message={isWaitingForPoolEntities
-                ? pick('กำลังเตรียมภาพในคลัง tier list', 'Preparing artwork for the tier list pool.')
-                : isSongType
-                  ? pick('กำลังโหลดข้อมูลเพลงสำหรับคลังรูป', 'Loading song data for the image pool.')
-                  : pick('กำลังเตรียมข้อมูลการจัดอันดับและเรื่องในพูล', 'Preparing the ranking board and title pool.')}
+              message={pick('กำลังเตรียมกระดานและรายการสำหรับจัดอันดับ', 'Preparing the board and its items.')}
             />
           )}
         </section>
@@ -350,7 +357,7 @@ export function TierListPlayPage() {
       <div className="container tierlist-play-topbar">
         <div className="tierlist-play-topbar-left">
           <Link className="btn btn-ghost btn-sm" to="/tierlist">
-            <ChevronLeft size={14} /> {pick('กลับไปหน้ารวม', 'Back to Browse')}
+            <ChevronLeft size={16} aria-hidden="true" /> {pick('เทียร์ลิสต์ทั้งหมด', 'All tier lists')}
           </Link>
           {!canEdit && (() => {
             const slug = tierList.ownerUsername || tierList.ownerName;
@@ -366,10 +373,14 @@ export function TierListPlayPage() {
         {canEdit ? (
           <Button
             size="sm"
-            variant={tierList.isPublic ? 'secondary' : 'ghost'}
+            variant="outline"
             onClick={handleToggleVisibility}
+            disabled={isUpdatingVisibility || isSavingRanking}
           >
-            {tierList.isPublic ? pick('สาธารณะ: เปิด', 'Public: ON') : pick('ทำเป็นสาธารณะ', 'Make Public')}
+            {isUpdatingVisibility
+              ? pick('กำลังอัปเดต…', 'Updating…')
+              : !user?.id ? pick('เข้าสู่ระบบเพื่อเผยแพร่', 'Sign in to publish')
+                : tierList.isPublic ? pick('เปลี่ยนเป็นส่วนตัว', 'Make private') : pick('เผยแพร่อันดับ', 'Publish ranking')}
           </Button>
         ) : (
           <Button
@@ -382,7 +393,19 @@ export function TierListPlayPage() {
         )}
       </div>
 
+      {!hasResolvedRequiredEntities && (
+        <div className="container">
+          <div className="tierlist-board-notice" role="status">
+            <span>{pick('บางรายการยังโหลดไม่ครบ คุณยังจัดอันดับรายการที่แสดงได้', 'Some items could not load. You can rank the available items.')}</span>
+            <Button variant="ghost" size="sm" disabled={isSavingRanking || isUpdatingVisibility} onClick={() => setReloadVersion((version) => version + 1)}>
+              {pick('โหลดรายการใหม่', 'Reload items')}
+            </Button>
+          </div>
+        </div>
+      )}
+
       <TierListEditor
+        key={tierList.id}
         tierList={tierList}
         setTierList={setTierList}
         titleById={effectiveTitleById}
@@ -390,6 +413,8 @@ export function TierListPlayPage() {
         setQuery={setQuery}
         pick={pick}
         readOnly={!canEdit}
+        savingBlocked={isUpdatingVisibility}
+        onSavingChange={setIsSavingRanking}
       />
 
       {progressMedal ? (
@@ -438,28 +463,17 @@ export function TierListPlayPage() {
         <section className="container tierlist-section">
           <div className="tierlist-community-banner glass-heavy">
             <div className="tierlist-community-banner-copy">
-              <small className="tierlist-chip">{pick('ชุมชนของเทมเพลต', 'Template Community')}</small>
-              <h2>{pick('ดูว่าคนอื่นจัดอันดับเทมเพลตเดียวกันนี้อย่างไร', 'See how other people ranked this same template')}</h2>
+              <h2>{pick('อันดับจากเทมเพลตเดียวกัน', 'Rankings from the same template')}</h2>
               <p>
                 {canEdit
-                  ? pick('เผยแพร่อันดับของคุณ เปรียบเทียบลำดับกับคนอื่น หรือรีมิกซ์จากลิสต์ชุมชนเพื่อแตกกิ่งแนวคิดใหม่ได้เลย', 'Publish your version, compare tier choices, or remix a community ranking to start your own branch.')
-                  : pick('ลิสต์นี้แก้ไขไม่ได้ แต่คุณยังดูความต่างของแต่ละอันดับ แล้วรีมิกซ์เป็นเวอร์ชันที่แก้ไขได้ของตัวเองต่อได้', 'This ranking is view-only. Compare tier choices here, then remix it to create your own editable version.')}
+                  ? pick('เปิดเทมเพลตเพื่อดูรายการตั้งต้นหรือจัดอันดับใหม่', 'Open the template to see the starting items or create a new ranking.')
+                  : pick('กดรีมิกซ์ด้านบนเพื่อจัดอันดับในแบบของคุณ', 'Use Remix above to create your own version.')}
               </p>
             </div>
             <div className="tierlist-community-banner-actions">
               <Link className="btn btn-ghost" to={`/tierlist/template/${sourceTemplate.id}`}>
                 {pick('หน้าเทมเพลต', 'Template Page')}
               </Link>
-              {canEdit && !tierList.isPublic ? (
-                <Button variant="primary" onClick={handleToggleVisibility}>
-                  {pick('เผยแพร่อันดับของคุณ', 'Publish Your Ranking')}
-                </Button>
-              ) : null}
-              {!canEdit ? (
-                <Button variant="primary" onClick={() => handleRemixTierList(tierList)}>
-                  {pick('รีมิกซ์เพื่อแก้ไข', 'Remix To Edit')}
-                </Button>
-              ) : null}
             </div>
           </div>
 

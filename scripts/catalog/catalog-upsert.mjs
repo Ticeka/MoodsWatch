@@ -63,7 +63,7 @@ export function deriveMoodIds(textParts) {
   return MOODS.filter((mood) => mood.tags.some((tag) => haystack.includes(tag.toLowerCase()))).map((mood) => mood.id);
 }
 
-export async function ensureMoodSeed() {
+export async function ensureMoodSeed({ onlyMissing = false } = {}) {
   const rows = MOODS.map((mood) => ({
     id: mood.id,
     name_th: mood.name_th,
@@ -73,7 +73,7 @@ export async function ensureMoodSeed() {
     description: mood.description,
   }));
 
-  const { error } = await supabaseAdmin.from('moods').upsert(rows, { onConflict: 'id' });
+  const { error } = await supabaseAdmin.from('moods').upsert(rows, { onConflict: 'id', ignoreDuplicates: onlyMissing });
   if (error) throw error;
 }
 
@@ -164,26 +164,7 @@ function dedupeRows(rows, keyBuilder) {
   });
 }
 
-export async function upsertNormalizedTitle(provider, normalized) {
-  let titleId = await resolveCanonicalTitleId(provider, normalized.sourceRef.external_id);
-  if (!titleId) {
-    titleId = await resolveCanonicalTitleByMatch(normalized);
-  }
-
-  if (titleId) {
-    const { error } = await supabaseAdmin.from('canonical_titles').update(normalized.canonical).eq('id', titleId);
-    if (error) throw error;
-  } else {
-    const { data, error } = await supabaseAdmin
-      .from('canonical_titles')
-      .upsert(normalized.canonical, { onConflict: 'slug' })
-      .select('id')
-      .single();
-
-    if (error) throw error;
-    titleId = data.id;
-  }
-
+async function writeTitleDetails(titleId, provider, normalized) {
   await replaceChildRows(
     'title_aliases',
     titleId,
@@ -265,16 +246,102 @@ export async function upsertNormalizedTitle(provider, normalized) {
     );
   }
 
-  const { error: sourceRefError } = await supabaseAdmin.from('title_source_refs').upsert(
+}
+
+async function saveSourceRef(titleId, sourceRef, { insertOnly = false } = {}) {
+  const request = supabaseAdmin.from('title_source_refs').upsert(
     {
       canonical_title_id: titleId,
-      ...normalized.sourceRef,
+      ...sourceRef,
       last_synced_at: new Date().toISOString(),
       fetched_at: new Date().toISOString(),
     },
-    { onConflict: 'provider,external_id' },
+    { onConflict: 'provider,external_id', ignoreDuplicates: insertOnly },
   );
-  if (sourceRefError && sourceRefError.code !== 'PGRST205') throw sourceRefError;
+  const { data, error } = insertOnly
+    ? await request.select('canonical_title_id').maybeSingle()
+    : await request;
+  if (error && (insertOnly || error.code !== 'PGRST205')) throw error;
+  if (insertOnly && !data) throw new Error('An existing title was linked to this source during import');
+}
+
+export async function upsertNormalizedTitle(provider, normalized) {
+  let titleId = await resolveCanonicalTitleId(provider, normalized.sourceRef.external_id);
+  if (!titleId) {
+    titleId = await resolveCanonicalTitleByMatch(normalized);
+  }
+
+  if (titleId) {
+    const { error } = await supabaseAdmin.from('canonical_titles').update(normalized.canonical).eq('id', titleId);
+    if (error) throw error;
+  } else {
+    const { data, error } = await supabaseAdmin
+      .from('canonical_titles')
+      .upsert(normalized.canonical, { onConflict: 'slug' })
+      .select('id')
+      .single();
+    if (error) throw error;
+    titleId = data.id;
+  }
+
+  await writeTitleDetails(titleId, provider, normalized);
+  await saveSourceRef(titleId, normalized.sourceRef);
 
   return titleId;
+}
+
+export async function importRefreshTitle({ canonical, sourceRef, aliases, ...details }) {
+  const malId = sourceRef.raw_payload?.idMal;
+  if (Number.isSafeInteger(malId) && malId > 0) {
+    const { data, error } = await supabaseAdmin.from('title_source_refs')
+      .select('canonical_title_id,canonical_titles!inner(type)')
+      .eq('provider', 'jikan').eq('external_id', String(malId))
+      .eq('canonical_titles.type', canonical.type).maybeSingle();
+    if (error) throw error;
+    if (data) {
+      await saveSourceRef(data.canonical_title_id, sourceRef, { insertOnly: true });
+      return 'linked';
+    }
+  }
+
+  const names = [...new Set([canonical.canonical_title, ...aliases
+    .filter((alias) => alias.alias_type !== 'synonym')
+    .map((alias) => alias.alias)])];
+  // Quote all names for PostgREST's list grammar, including titles containing quotes.
+  const quotedNames = names.map((name) => '"' + name.replace(/[\\"]/g, '\\$&') + '"');
+  const { data: matches, error: matchError } = await supabaseAdmin.from('canonical_titles')
+    .select('id,release_year,origin_country')
+    .eq('type', canonical.type)
+    .filter('canonical_title', 'in', '(' + quotedNames.join(',') + ')');
+  if (matchError) throw matchError;
+  // A shared title with missing metadata can be a duplicate. Leave that decision to staff.
+  if (matches.some((row) =>
+    (!row.origin_country || !canonical.origin_country || row.origin_country === canonical.origin_country)
+    && (!row.release_year || !canonical.release_year || Math.abs(row.release_year - canonical.release_year) <= 1)
+  )) return 'skipped';
+
+  const { data: created, error } = await supabaseAdmin.from('canonical_titles')
+    .upsert(canonical, { onConflict: 'slug', ignoreDuplicates: true })
+    .select('id')
+    .maybeSingle();
+  if (error) throw error;
+  if (!created) return 'skipped';
+
+  try {
+    await writeTitleDetails(created.id, sourceRef.provider, { ...details, aliases });
+    await saveSourceRef(created.id, sourceRef, { insertOnly: true });
+  } catch (writeError) {
+    // Child metadata triggers change updated_at. The sync timestamp identifies this insert.
+    const linkedId = await resolveCanonicalTitleId(sourceRef.provider, sourceRef.external_id);
+    if (linkedId !== created.id) {
+      const { data, error: rollbackError } = await supabaseAdmin.from('canonical_titles')
+        .delete().eq('id', created.id).eq('last_synced_at', canonical.last_synced_at)
+        .select('id').maybeSingle();
+      if (!data || rollbackError) {
+        throw new AggregateError([writeError, rollbackError].filter(Boolean), `Could not finish or roll back title ${created.id}`);
+      }
+    }
+    throw writeError;
+  }
+  return 'imported';
 }

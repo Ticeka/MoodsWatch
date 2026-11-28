@@ -1,5 +1,4 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import toast from 'react-hot-toast';
 import { getMoodOptionsForAgeGate } from '@/shared/data/moods';
 import { sortTitlesCollection } from '@/shared/lib/titleSorting';
 import { filterTitlesForAgeGate } from '@/shared/lib/ageGate';
@@ -32,19 +31,18 @@ export function useHomeDiscovery({
   hiddenFromDiscoveryIds,
   prefs,
   showAdult,
-  t,
 }) {
+  const hideSeenByDefault = !showAdult && prefs.hideSeenByDefault;
   const [moods, setMoods] = useState([]);
   const [timeOption, setTimeOption] = useState(null);
   const [type, setType] = useState('all');
-  const [results, setResults] = useState([]);
+  const [recommendation, setRecommendation] = useState({ status: 'idle', results: [] });
   const [randomPick, setRandomPick] = useState(null);
   const [isRandomModalOpen, setIsRandomModalOpen] = useState(false);
   const [isRandomLoading, setIsRandomLoading] = useState(false);
   const [trending, setTrending] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
   const [isInitialLoad, setIsInitialLoad] = useState(true);
-  const [hideSeen, setHideSeen] = useState(false);
+  const [hideSeen, setHideSeen] = useState(hideSeenByDefault);
   const [resultsPage, setResultsPage] = useState(1);
   const [editorialBlocks, setEditorialBlocks] = useState([]);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -55,6 +53,8 @@ export function useHomeDiscovery({
   const adultAutoLoadRef = useRef(false);
   const pendingScrollRef = useRef(false);
   const catalogWarmedRef = useRef(false);
+  const { status: recommendationStatus, results, appliedFilters } = recommendation;
+  const isLoading = recommendationStatus === 'loading';
 
   const effectivePrefs = useMemo(
     () => normalizeProfilePreferences(showAdult
@@ -104,6 +104,7 @@ export function useHomeDiscovery({
   );
   const hasFinderActiveFilters = selectedVisibleMoods.length > 0
     || !!timeOption
+    || hideSeen !== hideSeenByDefault
     || (shouldShowTypeSelector && type !== 'all');
 
   const ensureCatalogWarm = useCallback(() => {
@@ -126,14 +127,21 @@ export function useHomeDiscovery({
     [recommendationState]
   );
 
-  const handleRecommend = useCallback(async ({ scrollToResults = true } = {}) => {
+  const runRecommendation = useCallback(async (filters, { scrollToResults = true } = {}) => {
     const requestId = ++recommendRequestRef.current;
-    setIsLoading(true);
+    const requestFilters = {
+      type: showAdult ? 'all' : filters.type,
+      moods: filters.moods.filter((moodId) => visibleMoodIds.has(moodId)),
+      timeOption: filters.timeOption,
+      showAdult,
+    };
+    pendingScrollRef.current = scrollToResults;
+    setRecommendation({ status: 'loading', results: [], appliedFilters: requestFilters });
     try {
       const recs = await recommend({
-        type,
-        moods: effectiveMoodFilters,
-        timeOption: timeOption ? { id: timeOption } : null,
+        type: requestFilters.type,
+        moods: requestFilters.moods,
+        timeOption: requestFilters.timeOption ? { id: requestFilters.timeOption } : null,
         likedTitleIds: favoriteTitleIds,
         limit: RECOMMEND_LIMIT,
         watchlist,
@@ -142,31 +150,37 @@ export function useHomeDiscovery({
         showAdult,
       });
       if (requestId !== recommendRequestRef.current) return;
-      if (scrollToResults) pendingScrollRef.current = true;
       startTransition(() => {
-        setResults(recs);
+        setRecommendation({ status: 'success', results: recs, appliedFilters: requestFilters });
         setResultsPage(1);
       });
     } catch (err) {
       if (requestId !== recommendRequestRef.current) return;
       console.error('Failed to fetch recommendations', err);
-      toast.error(t('home.recommendError'));
-    } finally {
-      if (requestId === recommendRequestRef.current) {
-        setIsLoading(false);
-      }
+      setRecommendation({ status: 'error', results: [], appliedFilters: requestFilters });
     }
   }, [
-    effectiveMoodFilters,
     effectivePrefs,
     favoriteTitleIds,
     hiddenFromRecommendationIds,
     showAdult,
-    t,
-    timeOption,
-    type,
+    visibleMoodIds,
     watchlist,
   ]);
+
+  const handleRecommend = useCallback((options) => (
+    runRecommendation({ type, moods: effectiveMoodFilters, timeOption }, options)
+  ), [effectiveMoodFilters, runRecommendation, timeOption, type]);
+
+  const handleQuickMood = useCallback((moodId) => {
+    if (!visibleMoodIds.has(moodId)) return;
+    setMoods([moodId]);
+    return runRecommendation({ type, moods: [moodId], timeOption });
+  }, [runRecommendation, timeOption, type, visibleMoodIds]);
+
+  const handleRefresh = useCallback(() => {
+    if (appliedFilters) return runRecommendation(appliedFilters);
+  }, [appliedFilters, runRecommendation]);
 
   const handleRandomPick = useCallback(async () => {
     setIsRandomLoading(true);
@@ -200,46 +214,6 @@ export function useHomeDiscovery({
     filterSeen,
     hiddenFromRecommendationIds,
     showAdult,
-    watchlist,
-  ]);
-
-  const handleQuickMood = useCallback(async (moodId) => {
-    const requestId = ++recommendRequestRef.current;
-    setMoods([moodId]);
-    setIsLoading(true);
-    try {
-      const recs = await recommend({
-        moods: [moodId],
-        likedTitleIds: favoriteTitleIds,
-        limit: RECOMMEND_LIMIT,
-        watchlist,
-        preferences: effectivePrefs,
-        hiddenTitleIds: hiddenFromRecommendationIds,
-        showAdult,
-      });
-      if (requestId !== recommendRequestRef.current) return;
-      startTransition(() => {
-        setResults(recs);
-        setResultsPage(1);
-      });
-    } catch (err) {
-      if (requestId !== recommendRequestRef.current) return;
-      console.error(err);
-      toast.error(t('home.recommendError'));
-    } finally {
-      if (requestId === recommendRequestRef.current) {
-        setIsLoading(false);
-        setTimeout(() => {
-          document.getElementById('results-section')?.scrollIntoView({ behavior: 'smooth' });
-        }, 200);
-      }
-    }
-  }, [
-    effectivePrefs,
-    favoriteTitleIds,
-    hiddenFromRecommendationIds,
-    showAdult,
-    t,
     watchlist,
   ]);
 
@@ -278,15 +252,8 @@ export function useHomeDiscovery({
   );
 
   useEffect(() => {
-    setHideSeen(showAdult ? false : prefs.hideSeenByDefault);
-  }, [prefs.hideSeenByDefault, showAdult]);
-
-  useEffect(() => {
-    if (pendingScrollRef.current && resultsSectionRef.current) {
-      pendingScrollRef.current = false;
-      resultsSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }, [results]);
+    setHideSeen(hideSeenByDefault);
+  }, [hideSeenByDefault, showAdult]);
 
   useEffect(() => {
     setMoods((current) => {
@@ -334,18 +301,10 @@ export function useHomeDiscovery({
     if (!isRandomModalOpen) return undefined;
 
     const previousOverflow = document.body.style.overflow;
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        setIsRandomModalOpen(false);
-      }
-    };
-
     document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', handleKeyDown);
 
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isRandomModalOpen]);
 
@@ -388,8 +347,18 @@ export function useHomeDiscovery({
   }, []);
 
   const scrollToResultsSection = useCallback(() => {
-    resultsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const section = resultsSectionRef.current;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    section?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
+    section?.focus({ preventScroll: true });
   }, []);
+
+  useEffect(() => {
+    if (pendingScrollRef.current) {
+      pendingScrollRef.current = false;
+      scrollToResultsSection();
+    }
+  }, [recommendation, scrollToResultsSection]);
 
   const handleResultsPageChange = useCallback((nextPage) => {
     setResultsPage(nextPage);
@@ -415,12 +384,8 @@ export function useHomeDiscovery({
     setMoods([]);
     setTimeOption(null);
     setType('all');
-  }, []);
-
-  const handleClearResultFilters = useCallback(() => {
-    setMoods([]);
-    setTimeOption(null);
-  }, []);
+    setHideSeen(hideSeenByDefault);
+  }, [hideSeenByDefault]);
 
   const closeRandomModal = useCallback(() => {
     setIsRandomModalOpen(false);
@@ -430,7 +395,8 @@ export function useHomeDiscovery({
     moods,
     timeOption,
     type,
-    results,
+    recommendationStatus,
+    appliedFilters: appliedFilters?.showAdult === showAdult ? appliedFilters : null,
     randomPick,
     isRandomModalOpen,
     isRandomLoading,
@@ -444,7 +410,6 @@ export function useHomeDiscovery({
     trendingSortBy,
     resultsSectionRef,
     visibleMoods,
-    selectedVisibleMoods,
     shouldShowTypeSelector,
     hasFinderActiveFilters,
     displayResults,
@@ -461,14 +426,14 @@ export function useHomeDiscovery({
     setResultSortBy,
     setTrendingSortBy,
     handleRecommend,
-    handleRandomPick,
     handleQuickMood,
+    handleRefresh,
+    handleRandomPick,
     handleResultsPageChange,
     handleTypeChange,
     handleMoodsChange,
     handleTimeOptionChange,
     handleClearAllFilters,
-    handleClearResultFilters,
     closeRandomModal,
   };
 }
