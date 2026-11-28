@@ -22,12 +22,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function openFinder(page) {
-  await page.getByRole('button', { name: 'เริ่มค้นหา', exact: true }).click();
+  await page.getByRole('button', { name: 'ค้นหาเรื่องแนะนำ', exact: true }).click();
   return page.getByRole('region', { name: 'เลือกสิ่งที่อยากดู' });
 }
 
 test('home mood shortcuts show recommendations and pass the selection to the finder', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/');
   const quickMoods = page.getByRole('group', { name: 'แนะนำตามอารมณ์' });
   await expect(quickMoods.getByRole('button')).toHaveCount(6);
@@ -54,20 +54,17 @@ test('home mood shortcuts show recommendations and pass the selection to the fin
   await expect(results.locator('.results-applied-filter')).toHaveText(['ตลก']);
 });
 
-test('18+ home shortcuts show the six tags from the reference', async ({ page }) => {
+test('mobile 18+ finder shows the six tags after opening', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.addInitScript(() => localStorage.setItem('moodtoon-show-adult', 'true'));
   await page.goto('/');
 
-  const tags = page.getByRole('group', { name: 'แนะนำตามแท็ก 18+' });
-  await expect(tags.getByRole('button')).toHaveText(['ฮาเร็ม', 'NTR', 'CEO / ออฟฟิศ', 'ต้องห้าม / Taboo', 'Yandere / หมกมุ่น', 'Femdom']);
-  await expect(page.getByRole('group', { name: 'แนะนำตามอารมณ์' })).toHaveCount(0);
-  const bounds = await tags.getByRole('button').evaluateAll((nodes) => nodes.map((node) => {
-    const { left, right, top, height } = node.getBoundingClientRect();
-    return { left, right, top, height };
-  }));
-  expect(new Set(bounds.map(({ top }) => top)).size).toBe(2);
-  expect(bounds.every(({ left, right, height }) => left >= 0 && right <= 320 && height >= 44)).toBe(true);
+  await expect(page.locator('.quick-moods')).toBeHidden();
+  const finder = await openFinder(page);
+  const tagButtons = finder.locator('.mood-btn');
+  await expect(tagButtons.locator('.mood-name')).toHaveText(['ฮาเร็ม', 'NTR', 'CEO / ออฟฟิศ', 'ต้องห้าม / Taboo', 'Yandere / หมกมุ่น', 'Femdom']);
+  await tagButtons.last().click();
+  await expect(tagButtons.last()).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('mood picker starts small and keeps selected moods visible when collapsed', async ({ page }) => {

@@ -65,11 +65,20 @@ test('PromptPay can be opened from the bottom of the mobile drawer', async ({ pa
 test('desktop search and Discover remain available across header breakpoints', async ({ page }) => {
   await page.goto('/');
   const desktopNav = page.getByRole('navigation', { name: 'เมนูหลัก' });
+  const shortcuts = page.getByRole('navigation', { name: 'ทางลัดหน้าแรก' });
+  const find = page.getByRole('button', { name: 'ค้นหาเรื่องแนะนำ', exact: true });
+  const quickMoods = page.locator('.quick-moods');
   for (const width of [768, 1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(desktopNav.locator('a[href="/discover"]')).toBeVisible();
+    await expect(shortcuts.getByRole('link', { name: 'ไปที่ Discover' })).toHaveAttribute('href', '/discover');
+    await expect(shortcuts.getByRole('link', { name: 'เปิดลิสต์ของฉัน' })).toHaveAttribute('href', '/watchlist');
     await expect(page.locator('.header-mobile-search-btn')).toBeHidden();
     await expect(page.locator('.header-cmdk-btn')).toBeInViewport({ ratio: 1 });
+    await expect(find).toBeInViewport({ ratio: 1 });
+    await expect(quickMoods).toBeVisible();
+    const cta = await find.boundingBox();
+    expect(cta.y + cta.height).toBeLessThan((await quickMoods.boundingBox()).y);
   }
   await desktopNav.locator('a[href="/discover"]').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('ค้นหาทั้งโลกของ MoodsWatch');
@@ -80,7 +89,7 @@ test('home finder can be reached and operated with a keyboard on a narrow screen
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
 
-  const start = page.getByRole('button', { name: 'เริ่มค้นหา', exact: true });
+  const start = page.getByRole('button', { name: 'ค้นหาเรื่องแนะนำ', exact: true });
   const finder = page.getByRole('region', { name: 'เลือกสิ่งที่อยากดู' });
   await expect(start).toBeInViewport({ ratio: 1 });
   await expect(start).toHaveAttribute('aria-expanded', 'false');
@@ -130,15 +139,23 @@ test('mobile home shows trending cards before opening any category filters', asy
     json: new URL(route.request().url()).pathname.endsWith('/canonical_titles') ? titles : [],
   }));
   await page.goto('/');
-  await expect(page.locator('.hero-badge')).toHaveText('อนิเมะ / มังงะ / มันฮวา');
-  const shortcuts = page.getByRole('navigation', { name: 'ทางลัดหน้าแรก' });
-  await expect(shortcuts.getByRole('link', { name: 'ไปที่ Discover' })).toHaveAttribute('href', '/discover');
-  await expect(shortcuts.getByRole('link', { name: 'เปิดลิสต์ของฉัน' })).toHaveAttribute('href', '/watchlist');
-  const card = page.locator('.trending-section .title-card').first();
+  for (const selector of ['.hero-badge', '.hero-subtitle', '.hero-quick-links', '.quick-moods']) {
+    await expect(page.locator(selector)).toBeHidden();
+  }
+  const bottomNav = page.getByRole('navigation', { name: 'เมนูด้านล่าง' });
+  await expect(bottomNav.locator('a[href="/discover"]')).toBeVisible();
+  await expect(bottomNav.locator('a[href="/watchlist"]')).toBeVisible();
+  const cards = page.locator('.trending-section .title-card');
+  await expect(cards).toHaveCount(2);
+  const [card, secondCard] = await cards.all();
   await expect(card).toBeVisible();
   await expect(card.locator('.card-title')).toBeInViewport({ ratio: 1 });
   await page.evaluate(() => document.fonts.ready);
-  expect((await card.boundingBox()).y).toBeLessThan(505);
+  const firstCardBounds = await card.boundingBox();
+  const secondCardBounds = await secondCard.boundingBox();
+  expect(firstCardBounds.y).toBeLessThan(270);
+  expect(secondCardBounds.y).toBeCloseTo(firstCardBounds.y, 0);
+  expect(secondCardBounds.x).toBeGreaterThan(firstCardBounds.x + firstCardBounds.width);
   await expect(page.locator('#finder-section')).toBeHidden();
   const save = card.locator('.save-btn');
   const saveTarget = await save.evaluate((button) => Math.min(button.offsetWidth, button.offsetHeight));
@@ -146,9 +163,42 @@ test('mobile home shows trending cards before opening any category filters', asy
 
   const sort = page.locator('.trending-section select');
   await expect(sort).toBeHidden();
-  await page.locator('.trending-options summary').click();
+  const trendingFilters = page.locator('.trending-options summary');
+  await expect(trendingFilters).toHaveAccessibleName('เรียงและกรอง');
+  await trendingFilters.click();
   await sort.selectOption('score');
   await expect(sort).toHaveValue('score');
+});
+
+test('mobile home keeps continue watching progress controls within reach', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('moodtoon-watchlist', JSON.stringify([
+    { titleId: 1, status: 'watching', progressEpisode: 2, targetEpisode: 5 },
+  ])));
+  const title = {
+    id: 1, slug: 'continue-title', canonical_title: 'Continue title', type: 'anime',
+    subtype: 'anime', episodes: 12, is_adult: false, cover_image: '/battle-placeholder.svg',
+  };
+  await page.route('**/rest/v1/**', (route) => route.fulfill({
+    json: new URL(route.request().url()).pathname.endsWith('/canonical_titles') ? [title] : [],
+  }));
+  await page.goto('/');
+
+  const section = page.locator('.continue-section');
+  const advance = section.getByRole('button', { name: '+1 EP', exact: true });
+  const more = section.locator('.continue-mobile-options > summary');
+  const setTarget = section.getByRole('button', { name: 'ตั้งเป้าหมาย' });
+  await expect(section.getByRole('heading', { name: 'Continue title' })).toBeInViewport({ ratio: 1 });
+  await expect(advance).toBeInViewport({ ratio: 1 });
+  await expect(more).toHaveAccessibleName('อื่น ๆ');
+  await expect(setTarget).toHaveCount(0);
+  await expect(section.locator('.continue-copy strong')).toContainText('2 / 12');
+  await advance.click();
+  await expect(section.locator('.continue-copy strong')).toContainText('3 / 12');
+  await more.press('Enter');
+  await expect(setTarget).toBeVisible();
+  await setTarget.click();
+  await expect(section.locator('.continue-target-pill')).toContainText('EP 4');
 });
 
 test('mobile Discover starts with two title cards and collapsible filters', async ({ page }) => {
@@ -219,6 +269,20 @@ test('all Watchlist tabs fit and open at 320px', async ({ page }) => {
 
 test.describe('touch navigation', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('mobile moods are available by opening the finder', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.route('**/rest/v1/**', (route) => route.fulfill({ json: [] }));
+    await page.goto('/');
+    const finder = page.getByRole('region', { name: 'เลือกสิ่งที่อยากดู' });
+    await expect(finder).toBeHidden();
+    await page.getByRole('button', { name: 'ค้นหาเรื่องแนะนำ', exact: true }).tap();
+    const comedy = finder.getByRole('button', { name: 'ตลก', exact: true });
+    await expect(comedy).toBeVisible();
+    await comedy.tap();
+    await expect(comedy).toHaveAttribute('aria-pressed', 'true');
+  });
 
   test('a horizontal swipe changes routes and leaves one active page', async ({ page }) => {
     await page.goto('/');

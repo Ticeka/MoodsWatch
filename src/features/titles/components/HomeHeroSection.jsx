@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowUpRight, Check, Dices, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Check, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/shared/components/ui/Button';
 import { getLocalizedMoodName } from '@/shared/data/moods';
@@ -43,6 +43,29 @@ export function HomeHeroSection({
             {headline.match && <span className="text-gradient">{headline.match}</span>}
             {headline.after}
           </h1>
+          <div className="hero-actions">
+            <Button
+              id="home-finder-toggle"
+              type="button"
+              className="home-action-primary"
+              aria-controls="finder-section"
+              aria-expanded={isFinderOpen}
+              size="lg"
+              icon={<Search size={20} />}
+              onClick={onToggleFinder}
+            >
+              {heroCtaHref ? t('home.startFinding') : heroCtaLabel}
+            </Button>
+            <Button type="button" variant="ghost" className="home-action-random" onClick={onRandomPick}>
+              {t('home.randomPick')}
+            </Button>
+            {heroCtaHref && (
+              <Link to={heroCtaHref} className="btn btn-ghost btn-md">
+                {heroCtaLabel} <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+
           <p className="hero-subtitle">{heroSubtitle}</p>
 
           {quickMoods.length > 0 && (
@@ -69,29 +92,6 @@ export function HomeHeroSection({
               })}
             </div>
           )}
-
-          <div className="hero-actions">
-            <Button
-              id="home-finder-toggle"
-              type="button"
-              className="home-action-primary"
-              aria-controls="finder-section"
-              aria-expanded={isFinderOpen}
-              size="lg"
-              icon={<Sparkles size={18} />}
-              onClick={onToggleFinder}
-            >
-              {heroCtaHref ? t('home.startFinding') : heroCtaLabel}
-            </Button>
-            <Button type="button" size="lg" variant="secondary" className="home-action-random" onClick={onRandomPick} icon={<Dices size={18} />}>
-              {t('home.randomPick')}
-            </Button>
-            {heroCtaHref && (
-              <Link to={heroCtaHref} className="btn btn-ghost btn-md">
-                {heroCtaLabel} <ArrowUpRight size={17} aria-hidden="true" />
-              </Link>
-            )}
-          </div>
 
           <nav className="hero-quick-links" aria-label={t('home.heroQuickLinks')}>
             <Link to="/discover" className="quick-link">

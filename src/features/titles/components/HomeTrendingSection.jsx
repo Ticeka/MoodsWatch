@@ -29,10 +29,10 @@ export function HomeTrendingSection({
           title={t('home.trendingNow')}
           action={(
             <details className="trending-options">
-              <summary className="home-options-summary">
-                <SlidersHorizontal size={15} aria-hidden="true" />
-                {t('home.trendingOptions')}
-                <ChevronDown size={16} aria-hidden="true" />
+              <summary className="home-options-summary" aria-label={t('home.trendingOptions')}>
+                <SlidersHorizontal size={18} aria-hidden="true" />
+                <span>{t('home.trendingOptions')}</span>
+                <ChevronDown className="trending-options-chevron" size={16} aria-hidden="true" />
               </summary>
               <div className="trending-option-fields">
                 <SortSelect

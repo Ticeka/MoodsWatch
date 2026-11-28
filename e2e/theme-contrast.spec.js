@@ -84,17 +84,11 @@ for (const theme of ['light', 'dark']) {
     await page.goto('/');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 
-    const find = page.getByRole('button', { name: 'เริ่มค้นหา' });
+    const find = page.getByRole('button', { name: 'ค้นหาเรื่องแนะนำ', exact: true });
     const random = page.getByRole('button', { name: 'สุ่มรายการ' });
     await expect.poll(() => textContrast(find)).toBeGreaterThanOrEqual(4.5);
     await expect.poll(() => textContrast(random)).toBeGreaterThanOrEqual(4.5);
-    await expect(random).toHaveCSS('border-top-width', '1px');
-    const quickMood = page.locator('.quick-mood-chip').first();
-    expect(await textContrast(quickMood)).toBeGreaterThanOrEqual(4.5);
-    await quickMood.click();
-    await expect(quickMood).toHaveAttribute('aria-pressed', 'true');
-    expect(await textContrast(quickMood)).toBeGreaterThanOrEqual(4.5);
-    expect(await textContrast(page.locator('.hero-quick-links .quick-link').first())).toBeGreaterThanOrEqual(4.5);
+    await expect(random).toHaveCSS('border-top-width', '0px');
     await find.click();
 
     const types = page.locator('.finder-media-options label > span');

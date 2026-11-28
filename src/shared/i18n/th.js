@@ -121,7 +121,7 @@ export const translations = {
     "heroTitle": "วันนี้อยากเลือกดูอะไรดี?",
     "heroAccent": "อะไรดี",
     "heroSubtitle": "เลือกอารมณ์ เวลาที่มี หรือประเภท แล้วรับคำแนะนำที่ตรงขึ้นได้ทันที",
-    "startFinding": "เริ่มค้นหา",
+    "startFinding": "ค้นหาเรื่องแนะนำ",
     "randomPick": "สุ่มรายการ",
     "randomTitle": "เรื่องที่สุ่มได้",
     "closeRandom": "ปิดหน้าต่างสุ่มเรื่อง",

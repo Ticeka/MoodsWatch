@@ -121,7 +121,7 @@ export const translations = {
     "heroTitle": "What should you pick today?",
     "heroAccent": "you pick",
     "heroSubtitle": "Choose a mood, release status, or format for recommendations that fit.",
-    "startFinding": "Start exploring",
+    "startFinding": "Find a title",
     "randomPick": "Random pick",
     "randomTitle": "Random pick",
     "closeRandom": "Close random pick",
