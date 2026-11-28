@@ -4,7 +4,9 @@ const mockState = vi.hoisted(() => ({
   from: vi.fn(),
   rpc: vi.fn(),
   channel: vi.fn(),
-  removeChannel: vi.fn(async () => {}),
+  removeChannel: vi.fn(async (channel) => {
+    channel.removed = true;
+  }),
   functionsInvoke: vi.fn(),
   authGetSession: vi.fn(),
   authRefreshSession: vi.fn(),
@@ -19,6 +21,7 @@ const mockState = vi.hoisted(() => ({
   partyRoomMembersUpdateResponse: null,
   partyRoomMembersSelectResponse: [],
   partyRoomsUpdateResponse: [],
+  partyRoomsUpdateConflicts: 0,
   partyRoomsSelectResponse: [],
   partyRoomAnswersSelectResponse: [],
   partyRoomAnswersSelectError: null,
@@ -26,7 +29,7 @@ const mockState = vi.hoisted(() => ({
 
 function createMockChannel(topic) {
   const channel = {
-    topic,
+    topic: `realtime:${topic}`,
     on: vi.fn(function on() {
       return this;
     }),
@@ -35,7 +38,8 @@ function createMockChannel(topic) {
       callback?.('SUBSCRIBED');
       return this;
     }),
-    send: vi.fn(async () => ({ status: 'ok' })),
+    send: vi.fn(async () => 'ok'),
+    httpSend: vi.fn(async () => ({ success: true })),
   };
 
   mockState.channels.push(channel);
@@ -106,10 +110,11 @@ function createPartyRoomsUpdateBuilder(payload) {
         payload,
         filters: [...filters],
       });
-      return Promise.resolve({
-        data: mockState.partyRoomsUpdateResponse,
-        error: null,
-      });
+      if (mockState.partyRoomsUpdateConflicts > 0) {
+        mockState.partyRoomsUpdateConflicts -= 1;
+        return Promise.resolve({ data: [], error: null });
+      }
+      return Promise.resolve({ data: mockState.partyRoomsUpdateResponse, error: null });
     },
   };
 }
@@ -163,6 +168,7 @@ vi.mock('@/shared/lib/supabase', () => ({
     from: mockState.from,
     rpc: mockState.rpc,
     channel: mockState.channel,
+    getChannels: () => mockState.channels.filter((channel) => !channel.removed),
     removeChannel: mockState.removeChannel,
     functions: {
       invoke: mockState.functionsInvoke,
@@ -205,6 +211,7 @@ import {
   updatePartyRoomSettings,
   uploadPartyTemplateCover,
 } from '../../api/partyRemoteApi.js';
+import { broadcastPartyRoomEvent } from '../../api/partyRealtimeApi.js';
 
 describe('partyRemote realtime optimizations', () => {
   beforeEach(() => {
@@ -224,6 +231,7 @@ describe('partyRemote realtime optimizations', () => {
     };
     mockState.partyRoomMembersSelectResponse = [];
     mockState.partyRoomsUpdateResponse = [];
+    mockState.partyRoomsUpdateConflicts = 0;
     mockState.partyRoomsSelectResponse = [];
     mockState.partyRoomAnswersSelectResponse = [];
     mockState.partyRoomAnswersSelectError = null;
@@ -319,8 +327,46 @@ describe('partyRemote realtime optimizations', () => {
       payload: expect.objectContaining({
         type: 'MEMBER_UPSERTED',
       }),
-    }));
+    }), expect.objectContaining({ timeout: 1600 }));
 
+    unsubscribe();
+  });
+
+  it('uses HTTP during a socket outage without removing the listening channel', async () => {
+    const unsubscribe = subscribeToPartyRoom('room-1', vi.fn(), vi.fn());
+    const [channel] = mockState.channels;
+    channel._statusCallback('TIMED_OUT');
+
+    await broadcastPartyRoomEvent('room-1', { type: 'ROOM_UPDATED' });
+
+    expect(channel.send).not.toHaveBeenCalled();
+    expect(channel.httpSend).toHaveBeenCalledWith(
+      'party-room-event',
+      expect.objectContaining({ type: 'ROOM_UPDATED' }),
+      expect.objectContaining({ timeout: 1600 }),
+    );
+    expect(mockState.channel).toHaveBeenCalledTimes(1);
+    expect(mockState.removeChannel).not.toHaveBeenCalled();
+
+    channel._statusCallback('SUBSCRIBED');
+    await broadcastPartyRoomEvent('room-1', { type: 'ROOM_UPDATED' });
+    expect(channel.send).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  it('falls back to HTTP when the SDK reports a failed send', async () => {
+    const unsubscribe = subscribeToPartyRoom('room-1', vi.fn());
+    const [channel] = mockState.channels;
+    channel.send.mockResolvedValueOnce('error');
+
+    await broadcastPartyRoomEvent('room-1', { type: 'ROOM_UPDATED' });
+
+    expect(channel.httpSend).toHaveBeenCalledWith(
+      'party-room-event',
+      channel.send.mock.calls[0][0].payload,
+      expect.objectContaining({ timeout: 1600 }),
+    );
+    expect(mockState.removeChannel).not.toHaveBeenCalled();
     unsubscribe();
   });
 
@@ -368,10 +414,10 @@ describe('partyRemote realtime optimizations', () => {
         { type: 'eq', column: 'status', value: 'lobby' },
         { type: 'eq', column: 'updated_at', value: '2026-03-29T10:00:01.000Z' },
       ]));
-      expect(mockState.channels[0]?.send).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'broadcast',
-        event: 'party-room-event',
-        payload: expect.objectContaining({
+      const [channel] = mockState.channels;
+      expect(channel.httpSend).toHaveBeenCalledWith(
+        'party-room-event',
+        expect.objectContaining({
           type: 'ROOM_UPDATED',
           payload: expect.objectContaining({
             room: expect.objectContaining({
@@ -384,8 +430,11 @@ describe('partyRemote realtime optimizations', () => {
             }),
           }),
         }),
-      }));
-      expect(mockState.channels[0]?.send.mock.calls[0]?.[0]?.payload?.payload?.room).not.toHaveProperty('host_member_token');
+        expect.objectContaining({ timeout: 1600 }),
+      );
+      expect(channel.httpSend.mock.calls[0][1].payload.room).not.toHaveProperty('host_member_token');
+      expect(channel.subscribe).not.toHaveBeenCalled();
+      expect(mockState.removeChannel).toHaveBeenCalledWith(channel);
     } finally {
       globalThis.window = originalWindow;
     }
@@ -949,6 +998,34 @@ describe('partyRemote realtime optimizations', () => {
       memberTokens: ['guest-1'],
       requiredVotes: 2,
     });
+  });
+
+  it('retries a tierlist skip vote when the room update matches zero rows', async () => {
+    const room = {
+      id: 'room-1',
+      status: 'live',
+      updated_at: '2026-03-29T10:00:01.000Z',
+      settings: { modeType: 'tierlist' },
+      current_match: {
+        id: 'tierlist-match-1',
+        phase: 'show-item',
+        currentVote: { roundId: 'tl-round-1' },
+      },
+    };
+    const savedRoom = { ...room, updated_at: '2026-03-29T10:00:02.000Z' };
+    mockState.partyRoomsSelectResponse = [room];
+    mockState.partyRoomsUpdateResponse = [savedRoom];
+    mockState.partyRoomsUpdateConflicts = 1;
+
+    const result = await submitPartyTierlistSkipVote({
+      room,
+      member: { member_token: 'guest-1' },
+      roundId: 'tl-round-1',
+    });
+
+    expect(result).toMatchObject({ votes: 1, room: savedRoom });
+    expect(mockState.operations.filter((operation) => operation.table === 'party_rooms')).toHaveLength(4);
+    expect(mockState.channels[0].httpSend).toHaveBeenCalledTimes(1);
   });
 
 	  it('advances the room when skip votes reach the majority threshold', async () => {

@@ -69,6 +69,8 @@ const PARTY_ROOM_BROADCAST_FIELD_KEYS = [
   'updated_at',
 ];
 
+const PARTY_ROOM_MEMBER_LEGACY_SELECT = PARTY_ROOM_MEMBER_SELECT.replace('  avatar_url,\n', '');
+
 function arePartyRoomBroadcastValuesEqual(left, right) {
   if (Object.is(left, right)) {
     return true;
@@ -357,63 +359,74 @@ export async function joinPartyRoom(roomCode, profile = {}) {
     throw new Error('Supabase is unavailable.');
   }
 
-  const bundle = await fetchPartyRoomBundle(roomCode);
-  if (!bundle?.room) {
-    throw new Error('Room not found.');
-  }
-
   const memberToken = getPartyGuestToken();
   const normalizedProfile = normalizePartyProfile(profile, memberToken);
+
+  const { data, error: roomError } = await supabase
+    .from('party_rooms')
+    .select(`${PARTY_ROOM_SELECT}, party_room_members(id)`)
+    .eq('room_code', String(roomCode || '').trim().toUpperCase())
+    .eq('party_room_members.member_token', memberToken)
+    .maybeSingle();
+
+  if (roomError) {
+    throw roomError;
+  }
+
+  if (!data) {
+    throw new Error('Room not found.');
+  }
 
   if (!normalizedProfile.displayName) {
     throw new Error('Display name is required.');
   }
 
-  const existingMember = (bundle.members || []).find((member) => String(member.member_token || '') === memberToken);
+  const { party_room_members: matchingMembers, ...room } = data;
+  const existingMember = matchingMembers?.[0];
 
-  if (bundle.room.status !== 'lobby' && !existingMember) {
+  if (room.status !== 'lobby' && !existingMember) {
     throw new Error('This room is already in a live match.');
   }
 
   savePartyProfile(normalizedProfile);
 
-  const payload = {
-    room_id: bundle.room.id,
-    member_token: memberToken,
+  const memberProfile = {
     display_name: normalizedProfile.displayName,
     avatar_key: normalizedProfile.avatarKey,
     avatar_url: normalizedProfile.avatarUrl,
-    is_host: Boolean(existingMember?.is_host),
-    is_ready: Boolean(existingMember?.is_ready),
   };
 
-  let { data: memberData, error } = await supabase
-    .from('party_room_members')
-    .upsert(payload, { onConflict: 'room_id,member_token' })
-    .select(PARTY_ROOM_MEMBER_SELECT)
-    .single();
+  const writeMembership = (profileFields, memberSelect) => {
+    const members = supabase.from('party_room_members');
+    const write = existingMember
+      ? members.update(profileFields).eq('id', existingMember.id)
+      : members.upsert({
+        ...profileFields,
+        room_id: room.id,
+        member_token: memberToken,
+      }, { onConflict: 'room_id,member_token', defaultToNull: false });
+    return write.select(memberSelect).single();
+  };
+
+  let { data: memberData, error } = await writeMembership(memberProfile, PARTY_ROOM_MEMBER_SELECT);
 
   if (error && hasMissingColumn(error, 'avatar_url')) {
-    const { avatar_url: _avatarUrl, ...legacyPayload } = payload;
-    ({ data: memberData, error } = await supabase
-      .from('party_room_members')
-      .upsert(legacyPayload, { onConflict: 'room_id,member_token' })
-      .select(PARTY_ROOM_MEMBER_SELECT)
-      .single());
+    const { display_name, avatar_key } = memberProfile;
+    ({ data: memberData, error } = await writeMembership({ display_name, avatar_key }, PARTY_ROOM_MEMBER_LEGACY_SELECT));
   }
 
   if (error) {
     throw error;
   }
 
-  await broadcastPartyRoomEvent(bundle.room.id, {
+  await broadcastPartyRoomEvent(room.id, {
     type: 'MEMBER_UPSERTED',
     payload: {
       member: memberData,
     },
   });
 
-  return bundle.room;
+  return room;
 }
 
 export async function togglePartyMemberReady(roomId, memberToken, isReady) {
@@ -574,14 +587,20 @@ export async function searchPublicPartyRooms({ query = '', mode = '', page = 0, 
     return [];
   }
 
-  const activeMemberCutoffMs = Date.now() - PARTY_ROOM_ACTIVE_MEMBER_MINUTES * 60 * 1000;
+  const activeMemberCutoff = new Date(Date.now() - PARTY_ROOM_ACTIVE_MEMBER_MINUTES * 60 * 1000).toISOString();
 
   let req = supabase
     .from('party_rooms')
-    .select('id, room_code, room_name, visibility, status, host_member_token, settings, created_at, updated_at')
+    .select(`
+      id, room_code, room_name, visibility, status, host_member_token, settings, created_at, updated_at,
+      party_room_members!inner(display_name, avatar_key, avatar_url, is_host, is_ready)
+    `)
     .eq('visibility', 'public')
     .eq('status', 'lobby')
+    .gte('party_room_members.updated_at', activeMemberCutoff)
     .order('updated_at', { ascending: false })
+    .order('id', { ascending: true })
+    .order('joined_at', { ascending: true, referencedTable: 'party_room_members' })
     .range(page * pageSize, page * pageSize + pageSize - 1);
 
   if (query) {
@@ -597,61 +616,17 @@ export async function searchPublicPartyRooms({ query = '', mode = '', page = 0, 
     throw error;
   }
 
-  const rooms = Array.isArray(data) ? data : [];
-  if (rooms.length === 0) {
-    return [];
-  }
-
-  const roomIds = rooms
-    .map((room) => room?.id)
-    .filter(Boolean);
-
-  if (roomIds.length === 0) {
-    return [];
-  }
-
-  const { data: members, error: membersError } = await supabase
-    .from('party_room_members')
-    .select('room_id, display_name, avatar_key, avatar_url, is_host, is_ready, joined_at, updated_at')
-    .in('room_id', roomIds);
-
-  if (membersError) {
-    throw membersError;
-  }
-
-  const memberCountByRoomId = new Map();
-  const memberPreviewByRoomId = new Map();
-  (members || []).forEach((member) => {
-    const key = String(member?.room_id || '');
-    if (!key) return;
-    const lastSeenMs = Date.parse(member?.updated_at || member?.joined_at || '');
-    if (!Number.isFinite(lastSeenMs) || lastSeenMs < activeMemberCutoffMs) {
-      return;
-    }
-    memberCountByRoomId.set(key, (memberCountByRoomId.get(key) || 0) + 1);
-    const preview = memberPreviewByRoomId.get(key) || [];
-    if (preview.length < 4) {
-      preview.push({
-        displayName: String(member?.display_name || '').trim(),
-        avatarKey: String(member?.avatar_key || '').trim(),
-        avatarUrl: String(member?.avatar_url || '').trim(),
-        isHost: Boolean(member?.is_host),
-        isReady: Boolean(member?.is_ready),
-      });
-      memberPreviewByRoomId.set(key, preview);
-    }
-  });
-
-  return rooms
-    .filter((room) => (memberCountByRoomId.get(String(room?.id || '')) || 0) > 0)
-    .map((room) => {
-      const key = String(room?.id || '');
-      return {
-        ...room,
-        memberCount: memberCountByRoomId.get(key) || 0,
-        memberPreview: memberPreviewByRoomId.get(key) || [],
-      };
-    });
+  return (data || []).map(({ party_room_members: members, ...room }) => ({
+    ...room,
+    memberCount: members.length,
+    memberPreview: members.slice(0, 4).map((member) => ({
+      displayName: String(member.display_name || '').trim(),
+      avatarKey: String(member.avatar_key || '').trim(),
+      avatarUrl: String(member.avatar_url || '').trim(),
+      isHost: Boolean(member.is_host),
+      isReady: Boolean(member.is_ready),
+    })),
+  }));
 }
 
 export async function updatePartyRoomAccess(roomId, { roomName, visibility } = {}) {

@@ -1728,19 +1728,21 @@ export async function submitPartyTierlistSkipVote({
     }
 
     const nextRoom = takeFirstRecord(data);
-    if (nextRoom) {
-      await broadcastPartyRoomEvent(freshRoom.id, {
-        type: 'MATCH_ADVANCED',
-        payload: { room: buildPartyRoomRealtimePatch(nextRoom, freshRoom, { forceKeys: ['current_match', 'updated_at'] }) },
-      });
+    if (!nextRoom) {
+      continue;
     }
+
+    await broadcastPartyRoomEvent(freshRoom.id, {
+      type: 'MATCH_ADVANCED',
+      payload: { room: buildPartyRoomRealtimePatch(nextRoom, freshRoom, { forceKeys: ['current_match', 'updated_at'] }) },
+    });
 
     return {
       advanced: false,
       alreadyVoted: false,
       votes: memberTokens.length + 1,
       requiredVotes,
-      room: nextRoom || freshRoom,
+      room: nextRoom,
     };
   }
 

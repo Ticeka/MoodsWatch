@@ -175,9 +175,7 @@ export function PartyRoomPage() {
   const activeRoomCodeRef = useRef(roomCode);
   const activeRoomIdRef = useRef(null);
   const activePhaseRef = useRef(null);
-  const hasRealtimeSubscriptionRef = useRef(false);
   const shouldResyncOnSubscribeRef = useRef(false);
-  const lastResyncAtRef = useRef(0);
   const hiddenAtRef = useRef(0);
   const pageUnloadRef = useRef(false);
   const leavingRoomRef = useRef(false);
@@ -363,68 +361,74 @@ export function PartyRoomPage() {
     return () => { ignore = true; };
   }, [navigate, pendingBattleDeckId, pick, roomCode]);
 
-  const loadBundle = React.useCallback(async ({ silent = false, force = false } = {}) => {
-    if (loadPromiseRef.current && !force) {
-      return loadPromiseRef.current;
+  const loadBundle = React.useCallback(({ silent = false, force = false } = {}) => {
+    if (activeRoomCodeRef.current !== roomCode) {
+      return Promise.resolve();
     }
 
-    try {
-      setSyncState('syncing', { syncError: '' });
-      if (!silent) {
-        setLoading(true);
-      }
-
-      const task = fetchPartyRoomBundle(roomCode);
-      loadPromiseRef.current = task;
-      const nextBundle = await task;
-
-      if (activeRoomCodeRef.current === roomCode) {
-        setBundle(nextBundle, {
-          syncState: 'live',
-          syncError: '',
-          lastSyncedAt: Date.now(),
-        });
-        setErrorMessage('');
-      }
-    } catch (error) {
-      if (activeRoomCodeRef.current === roomCode) {
-        const nextError = getPartyBackendHint(error, pick);
-        const hasExistingRoom = Boolean(usePartyRoomStore.getState().room);
-        if (!silent || !hasExistingRoom) {
-          setErrorMessage(nextError);
-        }
-        setSyncState(hasExistingRoom ? 'stale' : 'error', {
-          syncError: nextError,
-        });
-      }
-    } finally {
-      loadPromiseRef.current = null;
-      if (!silent) {
-        setLoading(false);
-      }
-    }
-  }, [pick, roomCode, setBundle, setSyncState]);
-
-  const requestRoomResync = React.useCallback(({ reason = 'manual', minIntervalMs = 1200 } = {}) => {
-    const now = Date.now();
-    if (now - lastResyncAtRef.current < minIntervalMs) {
-      return;
+    const pending = loadPromiseRef.current;
+    if (pending?.roomCode === roomCode && !force) {
+      return pending.promise;
     }
 
-    lastResyncAtRef.current = now;
+    const showLoading = !silent || (pending?.roomCode === roomCode && pending.showLoading);
+    const request = { roomCode, showLoading, promise: null };
+    const isCurrent = () => loadPromiseRef.current === request && activeRoomCodeRef.current === roomCode;
+    loadPromiseRef.current = request;
+
     setSyncState('syncing', { syncError: '' });
-    void loadBundle({ silent: true, force: true, reason });
-  }, [loadBundle, setSyncState]);
+    if (showLoading) {
+      setLoading(true);
+    }
+
+    request.promise = (async () => {
+      try {
+        const nextBundle = await fetchPartyRoomBundle(roomCode);
+        if (isCurrent()) {
+          setBundle(nextBundle, {
+            syncState: 'live',
+            syncError: '',
+            lastSyncedAt: Date.now(),
+          });
+          setErrorMessage('');
+        }
+      } catch (error) {
+        if (isCurrent()) {
+          const nextError = getPartyBackendHint(error, pick);
+          const hasExistingRoom = Boolean(usePartyRoomStore.getState().room);
+          if (showLoading || !hasExistingRoom) {
+            setErrorMessage(nextError);
+          }
+          setSyncState(hasExistingRoom ? 'stale' : 'error', {
+            syncError: nextError,
+          });
+        }
+      } finally {
+        if (loadPromiseRef.current === request) {
+          loadPromiseRef.current = null;
+          if (showLoading && activeRoomCodeRef.current === roomCode) {
+            setLoading(false);
+          }
+        }
+      }
+    })();
+
+    return request.promise;
+  }, [pick, roomCode, setBundle, setSyncState]);
 
   useEffect(() => {
     clearBundle();
-    hasRealtimeSubscriptionRef.current = false;
     shouldResyncOnSubscribeRef.current = false;
     void loadBundle();
+    return () => {
+      if (loadPromiseRef.current?.roomCode === roomCode) {
+        loadPromiseRef.current = null;
+      }
+    };
   }, [clearBundle, loadBundle, roomCode]);
 
   useEffect(() => {
-    if (!room?.id) {
+    if (!room?.id || room.room_code !== String(roomCode || '').trim().toUpperCase()) {
       return undefined;
     }
 
@@ -448,15 +452,9 @@ export function PartyRoomPage() {
       },
       (status) => {
         if (status === 'SUBSCRIBED') {
-          if (!hasRealtimeSubscriptionRef.current) {
-            hasRealtimeSubscriptionRef.current = true;
-            setSyncState('live', { syncError: '' });
-            return;
-          }
-
           if (shouldResyncOnSubscribeRef.current) {
             shouldResyncOnSubscribeRef.current = false;
-            requestRoomResync({ reason: 'realtime-resubscribed' });
+            void loadBundle({ silent: true, force: true });
           } else {
             setSyncState('live', { syncError: '' });
           }
@@ -473,7 +471,7 @@ export function PartyRoomPage() {
     );
 
     return unsubscribe;
-  }, [applyEvent, pick, requestRoomResync, room?.id, setSyncState]);
+  }, [applyEvent, loadBundle, pick, room?.id, room?.room_code, roomCode, setSyncState]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !room?.id) {
@@ -489,7 +487,7 @@ export function PartyRoomPage() {
 
     const handleOnline = () => {
       shouldResyncOnSubscribeRef.current = true;
-      requestRoomResync({ reason: 'browser-online', minIntervalMs: 0 });
+      void loadBundle({ silent: true });
     };
 
     window.addEventListener('offline', handleOffline);
@@ -499,7 +497,7 @@ export function PartyRoomPage() {
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [pick, requestRoomResync, room?.id, setSyncState]);
+  }, [loadBundle, pick, room?.id, setSyncState]);
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -533,8 +531,7 @@ export function PartyRoomPage() {
       const hiddenDurationMs = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
       hiddenAtRef.current = 0;
       if (hiddenDurationMs >= 10000 || syncState !== 'live') {
-        shouldResyncOnSubscribeRef.current = true;
-        requestRoomResync({ reason: 'tab-visible', minIntervalMs: 0 });
+        void loadBundle({ silent: true });
       }
     };
 
@@ -543,7 +540,7 @@ export function PartyRoomPage() {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [requestRoomResync, room?.id, syncState]);
+  }, [loadBundle, room?.id, syncState]);
 
   useEffect(() => {
     if (!room?.id || !currentMember?.member_token || room.status === 'closed') {
@@ -1317,17 +1314,8 @@ export function PartyRoomPage() {
     event.preventDefault();
     try {
       setBusyAction('inline-join');
-      const joinedRoom = await joinPartyRoom(roomCode, partyProfile);
-      if (!room) {
-        await loadBundle({ silent: true, force: true });
-      } else if (joinedRoom) {
-        applyEvent({
-          type: 'ROOM_UPDATED',
-          payload: {
-            room: joinedRoom,
-          },
-        });
-      }
+      await joinPartyRoom(roomCode, partyProfile);
+      await loadBundle({ silent: true, force: true });
       toast.success(pick('เข้าร่วมห้องแล้ว', 'Joined the room'));
     } catch (error) {
       toast.error(getPartyBackendHint(error, pick));
