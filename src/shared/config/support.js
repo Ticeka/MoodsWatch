@@ -28,9 +28,7 @@ export const SUPPORT_CONFIG_STORAGE_KEY = 'moodswatch-support-config';
 export const SUPPORT_CONFIG_UPDATED_EVENT = 'moodswatch:support-config-updated';
 export const SUPPORT_MODAL_OPEN_EVENT = 'moodswatch:support-modal-open';
 
-export const DEFAULT_SUPPORT_CONFIG = {
-  enabled: true,
-  modalDelayMs: SUPPORT_MODAL_DELAY_MS,
+const LEGACY_MODAL_COPY = {
   kickerTh: 'มุมขอกำลังใจเล็ก ๆ',
   kickerEn: 'A tiny support corner',
   titleTh: 'อยู่เป็นเพื่อนเรามาสักพักแล้ว...',
@@ -38,8 +36,21 @@ export const DEFAULT_SUPPORT_CONFIG = {
   bodyTh: 'MoodsWatch กำลังพยายามเป็นเว็บที่น่ารักและใช้งานสบายขึ้นทุกวัน ถ้าอยากช่วยค่ากาแฟเล็ก ๆ ผ่าน Stripe เราจะดีใจมาก',
   bodyEn: 'MoodsWatch is trying to stay cute, cozy, and a little better every day. If you want to chip in for a tiny coffee through Stripe, it would mean a lot.',
   primaryCtaTh: 'เลี้ยงกาแฟให้ทีมหน่อย',
-  primaryCtaEn: 'Buy us a coffee',
   secondaryCtaTh: 'ไว้ก่อน เดี๋ยวกลับมา',
+};
+
+export const DEFAULT_SUPPORT_CONFIG = {
+  enabled: true,
+  modalDelayMs: SUPPORT_MODAL_DELAY_MS,
+  kickerTh: '',
+  kickerEn: '',
+  titleTh: 'สนับสนุน MoodsWatch',
+  titleEn: 'Support MoodsWatch',
+  bodyTh: 'ช่วยค่าเซิร์ฟเวอร์และพัฒนาเว็บ',
+  bodyEn: 'Help cover hosting and development.',
+  primaryCtaTh: 'เลี้ยงกาแฟ',
+  primaryCtaEn: 'Buy us a coffee',
+  secondaryCtaTh: 'ไว้ก่อน',
   secondaryCtaEn: 'Maybe later',
   footerLabelTh: 'เลี้ยงกาแฟให้เรา',
   footerLabelEn: 'Buy us a coffee',
@@ -66,21 +77,26 @@ function normalizeText(value, fallback) {
   return text || fallback;
 }
 
+function normalizeModalCopy(source, key) {
+  const text = normalizeText(source[key], DEFAULT_SUPPORT_CONFIG[key]);
+  return text === LEGACY_MODAL_COPY[key] ? DEFAULT_SUPPORT_CONFIG[key] : text;
+}
+
 export function normalizeSupportConfig(value) {
   const source = value && typeof value === 'object' ? value : {};
   return {
     enabled: source.enabled !== false,
     modalDelayMs: clampDelayMs(source.modalDelayMs),
-    kickerTh: normalizeText(source.kickerTh, DEFAULT_SUPPORT_CONFIG.kickerTh),
-    kickerEn: normalizeText(source.kickerEn, DEFAULT_SUPPORT_CONFIG.kickerEn),
-    titleTh: normalizeText(source.titleTh, DEFAULT_SUPPORT_CONFIG.titleTh),
-    titleEn: normalizeText(source.titleEn, DEFAULT_SUPPORT_CONFIG.titleEn),
-    bodyTh: normalizeText(source.bodyTh, DEFAULT_SUPPORT_CONFIG.bodyTh),
-    bodyEn: normalizeText(source.bodyEn, DEFAULT_SUPPORT_CONFIG.bodyEn),
-    primaryCtaTh: normalizeText(source.primaryCtaTh, DEFAULT_SUPPORT_CONFIG.primaryCtaTh),
-    primaryCtaEn: normalizeText(source.primaryCtaEn, DEFAULT_SUPPORT_CONFIG.primaryCtaEn),
-    secondaryCtaTh: normalizeText(source.secondaryCtaTh, DEFAULT_SUPPORT_CONFIG.secondaryCtaTh),
-    secondaryCtaEn: normalizeText(source.secondaryCtaEn, DEFAULT_SUPPORT_CONFIG.secondaryCtaEn),
+    kickerTh: normalizeModalCopy(source, 'kickerTh'),
+    kickerEn: normalizeModalCopy(source, 'kickerEn'),
+    titleTh: normalizeModalCopy(source, 'titleTh'),
+    titleEn: normalizeModalCopy(source, 'titleEn'),
+    bodyTh: normalizeModalCopy(source, 'bodyTh'),
+    bodyEn: normalizeModalCopy(source, 'bodyEn'),
+    primaryCtaTh: normalizeModalCopy(source, 'primaryCtaTh'),
+    primaryCtaEn: normalizeModalCopy(source, 'primaryCtaEn'),
+    secondaryCtaTh: normalizeModalCopy(source, 'secondaryCtaTh'),
+    secondaryCtaEn: normalizeModalCopy(source, 'secondaryCtaEn'),
     footerLabelTh: normalizeText(source.footerLabelTh, DEFAULT_SUPPORT_CONFIG.footerLabelTh),
     footerLabelEn: normalizeText(source.footerLabelEn, DEFAULT_SUPPORT_CONFIG.footerLabelEn),
     footerHintTh: normalizeText(source.footerHintTh, DEFAULT_SUPPORT_CONFIG.footerHintTh),

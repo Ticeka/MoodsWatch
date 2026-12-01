@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -19,6 +19,7 @@ import {
   Menu,
   X,
   Download,
+  ClipboardCheck,
   BookOpen,
   CalendarDays,
   ListOrdered,
@@ -35,10 +36,19 @@ export function AdminLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const { user } = useAuth();
-  const { t } = useLanguage();
+  const { t, pick } = useLanguage();
   const userName = user?.email?.split('@')[0] || t('admin.nav.adminPanel');
 
   const close = () => setSidebarOpen(false);
+
+  useEffect(() => {
+    if (!sidebarOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [sidebarOpen]);
 
   return (
     <div className="admin-layout">
@@ -68,6 +78,9 @@ export function AdminLayout() {
             <h3 className="nav-group-title">{t('admin.nav.overview')}</h3>
             <NavLink to="/admin" end className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`} onClick={close}>
               <LayoutDashboard className="sidebar-link-icon" size={18} /> {t('admin.nav.dashboard')}
+            </NavLink>
+            <NavLink to="/admin/data-audit" className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`} onClick={close}>
+              <ClipboardCheck className="sidebar-link-icon" size={18} /> {pick('ตรวจสอบข้อมูลที่ขาด', 'Data Audit')}
             </NavLink>
             <NavLink to="/admin/analytics" className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`} onClick={close}>
               <BarChart3 className="sidebar-link-icon" size={18} /> {t('admin.nav.analytics')}

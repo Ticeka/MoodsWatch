@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { X, Download } from 'lucide-react';
 import { BRAND_DOMAIN, BRAND_NAME } from '@/shared/config/brand';
 
@@ -10,21 +10,57 @@ function escapeXml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function segmentWords(text) {
+  const value = String(text || '').trim();
+  if (!value) return [];
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter('th', { granularity: 'word' });
+    const tokens = [];
+    for (const part of segmenter.segment(value)) {
+      tokens.push(part.segment);
+    }
+    return tokens;
+  }
+  return value.split(/(\s+)/).filter(Boolean);
+}
+
 function wrapText(text, maxCharsPerLine, maxLines) {
-  const words = text.split(' ');
+  const tokens = segmentWords(text);
   const lines = [];
   let line = '';
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (test.length > maxCharsPerLine && line) {
-      lines.push(line);
-      line = word;
+
+  const pushChunked = (chunk) => {
+    const chars = Array.from(chunk);
+    for (const ch of chars) {
+      if (line.length + 1 > maxCharsPerLine && line) {
+        lines.push(line.trimEnd());
+        line = ch;
+        if (lines.length >= maxLines) return true;
+      } else {
+        line += ch;
+      }
+    }
+    return false;
+  };
+
+  for (const token of tokens) {
+    if (!line && /^\s+$/.test(token)) continue;
+    if (token.length > maxCharsPerLine) {
+      if (pushChunked(token)) break;
+      continue;
+    }
+    const test = line + token;
+    if (test.trimEnd().length > maxCharsPerLine && line.trim()) {
+      lines.push(line.trimEnd());
+      line = token.trimStart();
       if (lines.length >= maxLines) break;
     } else {
       line = test;
     }
   }
-  if (line && lines.length < maxLines) lines.push(line);
+  if (line.trim() && lines.length < maxLines) {
+    lines.push(line.trimEnd());
+  }
   return lines;
 }
 
@@ -163,6 +199,14 @@ export function ShareCardModal({ title, listItem, language, onClose }) {
   const svgString = buildShareSvg(title, listItem, language);
   const previewSrc = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString);
   const filename = `${BRAND_NAME.toLowerCase()}-${title.slug || title.id || 'card'}.png`;
+
+  useEffect(() => {
+    const handleKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [onClose]);
 
   const handleDownload = useCallback(async () => {
     setDownloading(true);

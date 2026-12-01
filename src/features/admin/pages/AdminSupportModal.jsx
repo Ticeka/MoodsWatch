@@ -194,7 +194,7 @@ export function AdminSupportModal() {
         <h2>Preview</h2>
         <div className="admin-support-preview">
           <div className="admin-support-preview-card">
-            <span className="admin-support-preview-kicker">{form.kickerTh}</span>
+            {form.kickerTh && <span className="admin-support-preview-kicker">{form.kickerTh}</span>}
             <strong>{form.titleTh}</strong>
             <p>{form.bodyTh}</p>
             <div className="admin-support-preview-actions">

@@ -121,12 +121,26 @@ function applyCatalogSorting(query, sortBy, sortDirection) {
 
 async function resolveOfficialLinkIds() {
   if (!supabase) return [];
-  const { data, error } = await supabase
-    .from('title_availability')
-    .select('canonical_title_id')
-    .eq('is_official', true);
-  if (error) throw error;
-  return [...new Set((data || []).map((r) => r.canonical_title_id))];
+  const allIds = new Set();
+  const batchSize = 1000;
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('title_availability')
+      .select('canonical_title_id')
+      .eq('is_official', true)
+      .range(from, from + batchSize - 1);
+    if (error) throw error;
+    const rows = data || [];
+    for (const row of rows) {
+      if (row?.canonical_title_id) allIds.add(row.canonical_title_id);
+    }
+    if (rows.length < batchSize) break;
+    from += batchSize;
+  }
+
+  return [...allIds];
 }
 
 async function resolveMatchingIds(searchTerm, filters) {
@@ -528,13 +542,22 @@ export function AdminTitles() {
             {t('admin.titles.pageSubtitle')}
           </p>
         </div>
-        <Link
-          to="/admin/titles/new"
-          className="primary-btn"
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}
-        >
-          {t('admin.titles.createTitle')}
-        </Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <Link
+            to="/admin/data-audit"
+            className="action-btn"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
+          >
+            {language === 'th' ? 'ตรวจสอบข้อมูลที่ขาด' : 'Data Audit'}
+          </Link>
+          <Link
+            to="/admin/titles/new"
+            className="primary-btn"
+            style={{ display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}
+          >
+            {t('admin.titles.createTitle')}
+          </Link>
+        </div>
       </div>
 
       <div

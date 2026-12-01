@@ -780,6 +780,7 @@ export function createBattleSession(deck, options = {}) {
     deckFingerprint: deck.fingerprint || buildDeckFingerprintFromTitles(titles),
     seedKey,
     deckLabel: deck.label,
+    dailyChallengeDate: options.dailyChallengeDate || null,
     filters: deck.filters,
     titles,
     titleIds: titles.map((title) => title.id),

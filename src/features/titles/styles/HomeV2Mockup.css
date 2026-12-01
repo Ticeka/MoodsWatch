@@ -1068,7 +1068,8 @@
   transition: border-color 200ms, transform 200ms, box-shadow 200ms;
 }
 
-.hv2-card:hover {
+.hv2-card:hover,
+.hv2-card:focus-visible {
   border-color: color-mix(in srgb, var(--hv2-pink) 45%, var(--border-default));
   transform: translateY(-4px);
   box-shadow:

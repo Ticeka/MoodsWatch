@@ -155,16 +155,24 @@ button {
   --peach-400: #fb923c;
   --plum-500: #a855f7;
   --rose-100: #ffe4e6;
+  --rose-500: #f43f5e;
   --rose-600: #e11d48;
+  --rose-700: #be123c;
   --paper-shadow: #46322c;
   --muted: var(--text-tertiary);
   --danger: var(--error);
+  --accent-primary: var(--primary);
 
   /* Light Mode Backgrounds */
   --bg-primary: #fdfaf6;
   --bg-secondary: #f5ece3;
   --bg-tertiary: #ebe0d6;
   --bg-elevated: rgba(255, 252, 248, 0.97);
+  --bg-card: var(--bg-elevated);
+  --paper: var(--bg-elevated);
+  --bg-muted: var(--bg-secondary);
+  --bg-base: var(--bg-primary);
+  --surface-2: var(--bg-secondary);
   --bg-glass: rgba(253, 250, 246, 0.76);
   --bg-glass-heavy: rgba(253, 250, 246, 0.93);
   --bg-overlay: rgba(18, 10, 8, 0.48);
@@ -173,6 +181,7 @@ button {
   --text-primary: #2a1c19;
   --text-secondary: #644e48;
   --text-tertiary: #785950;
+  --text-muted: var(--text-tertiary);
   --text-inverse: #ffffff;
   --text-accent: #9d174d;
   --text-success: #17663b;
@@ -182,6 +191,7 @@ button {
 
   /* Light Mode Borders */
   --border-default: rgba(90, 60, 50, 0.13);
+  --border-subtle: var(--border-default);
   --border-strong: rgba(90, 60, 50, 0.24);
   --border-control: #9b766d;
   --border: var(--border-default);
@@ -236,7 +246,7 @@ button {
   --font-heading: 'Plus Jakarta Sans', 'Noto Sans Thai', sans-serif;
 
   --max-width: 1400px;
-  --header-height: 80px;
+  --header-height: 68px;
 
   /* Gradients */
   --gradient-primary: linear-gradient(135deg, #f43f5e 0%, #ec4899 55%, #f97316 100%);
@@ -275,12 +285,20 @@ button {
 
   --paper-tint: #1a1215;
   --ink-900: #ffeee4;
+  --rose-500: #f43f5e;
+  --rose-700: #be123c;
+  --accent-primary: var(--primary);
 
   /* Dark Backgrounds - Deep Cinematic */
   --bg-primary: #120e0d;
   --bg-secondary: #1c1614;
   --bg-tertiary: #261d1a;
   --bg-elevated: rgba(28, 22, 20, 0.94);
+  --bg-card: var(--bg-elevated);
+  --paper: var(--bg-elevated);
+  --bg-muted: var(--bg-secondary);
+  --bg-base: var(--bg-primary);
+  --surface-2: var(--bg-secondary);
   --bg-glass: rgba(18, 14, 13, 0.8);
   --bg-glass-heavy: rgba(28, 22, 20, 0.96);
   --bg-overlay: rgba(0, 0, 0, 0.75);
@@ -289,6 +307,7 @@ button {
   --text-primary: #fef2ec;
   --text-secondary: #c8a89e;
   --text-tertiary: #b1968d;
+  --text-muted: var(--text-tertiary);
   --text-inverse: #0a0706;
   --text-accent: #ffadd5;
   --text-success: #8fe0ae;
@@ -297,6 +316,7 @@ button {
 
   /* Dark Borders */
   --border-default: rgba(255, 230, 215, 0.07);
+  --border-subtle: var(--border-default);
   --border-strong: rgba(255, 230, 215, 0.13);
   --border-control: #886e65;
   --border: var(--border-default);
@@ -362,7 +382,7 @@ h6,
   width: 100%;
   max-width: var(--max-width);
   margin: 0 auto;
-  padding-inline: clamp(1rem, 5vw, 4rem);
+  padding-inline: clamp(1rem, 3.5vw, 2.5rem);
 }
 
 .section {
@@ -530,7 +550,7 @@ h6,
 
 /* Responsive Adjustments */
 @media (max-width: 767px) {
-  :root { --header-height: 52px; }
+  :root { --header-height: 58px; }
 }
 
 @media (max-width: 768px) {

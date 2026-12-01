@@ -187,18 +187,6 @@ function getTitleGuessBuilderMeta(title = {}, pick) {
   return parts.join(' • ');
 }
 
-function getTitleGuessVisibilityLabel(value = '', pick) {
-  switch (String(value || '').trim().toLowerCase()) {
-    case 'private':
-      return pick('ส่วนตัว', 'Private');
-    case 'unlisted':
-      return pick('ซ่อนจากลิสต์', 'Unlisted');
-    case 'public':
-    default:
-      return pick('สาธารณะ', 'Public');
-  }
-}
-
 function getTitleGuessCharacterLabel(character = {}) {
   return String(character?.name || character?.nativeName || '').trim();
 }
@@ -1143,7 +1131,7 @@ export function PartyTitleGuessBuilderPage() {
     } finally {
       setSaving(false);
     }
-  }, [draftQuestions, meta.description, meta.name, meta.visibility, navigate, pick, returnTo, titleGuessDraftStorageKey, user]);
+  }, [draftQuestions, editSetId, isEditMode, meta.description, meta.name, meta.visibility, navigate, pick, returnTo, titleGuessDraftStorageKey, user]);
 
   return (
     <div className="party-page is-hub party-route-fade">

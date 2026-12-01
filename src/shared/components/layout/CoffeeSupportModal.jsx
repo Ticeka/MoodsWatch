@@ -1,119 +1,94 @@
-import React, { useEffect, useMemo } from 'react';
-import { Coffee, Heart, QrCode, Sparkles, X } from 'lucide-react';
+import React, { useLayoutEffect, useRef } from 'react';
+import { Coffee, QrCode, X } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
-import { BRAND_NAME } from '@/shared/config/brand';
-import { SUPPORT_STRIPE_COFFEE_URL } from '@/shared/config/support';
+import { DEFAULT_SUPPORT_CONFIG, SUPPORT_STRIPE_COFFEE_URL } from '@/shared/config/support';
 
-export function CoffeeSupportModal({ pick, open, onClose, onSupport, onPromptPay, config, donateEnabled = false, dismissToday = false, onDismissTodayChange }) {
+export function CoffeeSupportModal({
+  pick,
+  open,
+  onClose,
+  onSupport,
+  onPromptPay,
+  config = DEFAULT_SUPPORT_CONFIG,
+  donateEnabled = false,
+  dismissToday = false,
+  onDismissTodayChange,
+}) {
+  const dialogRef = useRef(null);
   const hasStripeLink = Boolean(SUPPORT_STRIPE_COFFEE_URL);
-  const primaryLabel = useMemo(
-    () => config ? pick(config.primaryCtaTh, config.primaryCtaEn) : pick('เลี้ยงกาแฟให้ทีมหน่อย', 'Buy us a coffee'),
-    [config, pick]
-  );
-  const promptPayLabel = useMemo(
-    () => pick('โดเนทผ่าน PromptPay', 'Donate via PromptPay'),
-    [pick]
-  );
+  const hasPaymentOption = hasStripeLink || donateEnabled;
+  const kicker = pick(config.kickerTh, config.kickerEn);
+  const description = pick(config.bodyTh, config.bodyEn);
+  const defaultDescription = pick(DEFAULT_SUPPORT_CONFIG.bodyTh, DEFAULT_SUPPORT_CONFIG.bodyEn);
+  const unavailable = pick('ยังไม่มีช่องทางสนับสนุนในตอนนี้', 'Support options are currently unavailable.');
+  const showDescription = hasPaymentOption || description !== defaultDescription;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) {
       return undefined;
     }
 
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
+    const dialog = dialogRef.current;
+    const previousOverflow = document.body.style.overflow;
+    dialog.showModal();
     document.body.style.overflow = 'hidden';
 
     return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
     };
-  }, [onClose, open]);
-
-  if (!open) {
-    return null;
-  }
+  }, [open]);
 
   return (
-    <div className="coffee-support-backdrop" onClick={onClose} role="presentation">
-      <section
-        className={`coffee-support-modal${hasStripeLink ? ' coffee-support-modal--no-note' : ''}`}
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="coffee-support-title"
-        aria-describedby="coffee-support-desc"
+    <dialog
+      ref={dialogRef}
+      className="coffee-support-modal"
+      aria-labelledby="coffee-support-title"
+      aria-describedby="coffee-support-desc"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <button
+        type="button"
+        className="coffee-support-close"
+        onClick={onClose}
+        aria-label={pick('ปิดหน้าต่างสนับสนุน', 'Close support prompt')}
       >
-        <button
-          type="button"
-          className="coffee-support-close"
-          onClick={onClose}
-          aria-label={pick('ปิดหน้าต่างสนับสนุน', 'Close support prompt')}
-        >
-          <X size={18} />
-        </button>
+        <X size={20} aria-hidden="true" />
+      </button>
 
-        <div className="coffee-support-art" aria-hidden="true">
-          <span className="coffee-support-art-ring coffee-support-art-ring--one" />
-          <span className="coffee-support-art-ring coffee-support-art-ring--two" />
-          <div className="coffee-support-mascot">
-            <span className="coffee-support-mascot-heart"><Heart size={16} fill="currentColor" /></span>
-            <Coffee size={34} />
+      <div className="coffee-support-content">
+        <div className="coffee-support-heading">
+          <span className="coffee-support-icon" aria-hidden="true"><Coffee size={24} /></span>
+          <div>
+            {kicker && <p className="coffee-support-kicker">{kicker}</p>}
+            <h2 id="coffee-support-title">{pick(config.titleTh, config.titleEn)}</h2>
           </div>
-          <span className="coffee-support-star coffee-support-star--left"><Sparkles size={14} /></span>
-          <span className="coffee-support-star coffee-support-star--right"><Sparkles size={18} /></span>
         </div>
+        <p id="coffee-support-desc" className="coffee-support-description">{showDescription ? description : unavailable}</p>
 
-        <div className="coffee-support-copy">
-          <span className="coffee-support-kicker">
-            <Heart size={14} />
-            {pick(config?.kickerTh || 'มุมขอกำลังใจเล็ก ๆ', config?.kickerEn || 'A tiny support corner')}
-          </span>
-          <h2 id="coffee-support-title">
-            {pick(config?.titleTh || 'อยู่เป็นเพื่อนเรามาสักพักแล้ว...', config?.titleEn || 'You have been hanging out with us for a while...')}
-          </h2>
-          <p id="coffee-support-desc">
-            {pick(
-              config?.bodyTh || `${BRAND_NAME} กำลังพยายามเป็นเว็บที่น่ารักและใช้งานสบายขึ้นทุกวัน ถ้าอยากช่วยค่ากาแฟเล็ก ๆ ผ่าน Stripe เราจะดีใจมาก`,
-              config?.bodyEn || `${BRAND_NAME} is trying to stay cute, cozy, and a little better every day. If you want to chip in for a tiny coffee through Stripe, it would mean a lot.`
+        {hasPaymentOption && (
+          <div className="coffee-support-actions">
+            {hasStripeLink && (
+              <Button type="button" onClick={onSupport} icon={<Coffee size={17} />}>
+                {pick(config.primaryCtaTh, config.primaryCtaEn)}
+              </Button>
             )}
-          </p>
-
-          <div className="coffee-support-plea" aria-label={pick('เหตุผลที่ขอค่ากาแฟ', 'Why we are asking')}>
-            <span>{pick('คาเฟอีนไว้แก้บั๊กดึก ๆ', 'Fuel for late-night bug fixes')}</span>
-            <span>{pick('เซิร์ฟเวอร์จะได้ไม่งอน', 'Helps keep the servers sweet')}</span>
-            <span>{pick('แลกกับฟีเจอร์น่ารักเพิ่มอีกนิด', 'Trades nicely for more charming features')}</span>
+            {donateEnabled && (
+              <Button type="button" variant={hasStripeLink ? 'secondary' : 'primary'} onClick={onPromptPay} icon={<QrCode size={17} />}>
+                {pick('โดเนทผ่าน PromptPay', 'Donate via PromptPay')}
+              </Button>
+            )}
           </div>
-        </div>
+        )}
+        {!hasPaymentOption && showDescription && <p className="coffee-support-note">{unavailable}</p>}
 
-        <div className="coffee-support-actions">
-          <Button
-            variant="primary"
-            className="coffee-support-primary"
-            onClick={onSupport}
-            disabled={!hasStripeLink}
-            icon={<Coffee size={16} />}
-          >
-            {primaryLabel}
-          </Button>
-          {donateEnabled ? (
-            <Button
-              variant="secondary"
-              className="coffee-support-promptpay"
-              onClick={onPromptPay}
-              icon={<QrCode size={16} />}
-            >
-              {promptPayLabel}
-            </Button>
-          ) : null}
-          <Button variant="ghost" className="coffee-support-secondary" onClick={onClose}>
-            {pick(config?.secondaryCtaTh || 'ไว้ก่อน เดี๋ยวกลับมา', config?.secondaryCtaEn || 'Maybe later')}
-          </Button>
+        <div className="coffee-support-footer">
           <label className="coffee-support-dismiss-today">
             <input
               type="checkbox"
@@ -122,14 +97,11 @@ export function CoffeeSupportModal({ pick, open, onClose, onSupport, onPromptPay
             />
             <span>{pick('ไม่แสดงอีกในวันนี้', "Don't show again today")}</span>
           </label>
+          <Button type="button" variant="ghost" className="coffee-support-secondary" onClick={onClose}>
+            {pick(config.secondaryCtaTh, config.secondaryCtaEn)}
+          </Button>
         </div>
-
-        {!hasStripeLink ? (
-          <p className="coffee-support-note">
-            {pick('ยังไม่ได้ตั้งค่า Stripe link ในระบบ ปุ่มนี้เลยยังไม่เปิดใช้งาน', 'Stripe link is not configured yet, so the support button is disabled for now.')}
-          </p>
-        ) : null}
-      </section>
-    </div>
+      </div>
+    </dialog>
   );
 }

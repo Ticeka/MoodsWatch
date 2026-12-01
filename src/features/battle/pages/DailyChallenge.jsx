@@ -1,44 +1,57 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   fetchDailyChallengeByDate,
   fetchDailyChallengeCompletion,
   fetchDailyChallengeStreak,
+  fetchPublicBattleDeckById,
+  incrementRemotePublicBattleDeckPlayCount,
+  persistRemoteBattleSession,
 } from '@/features/battle/api';
+import {
+  createBattleSession,
+  getStoredBattleDecks,
+  saveBattleSession,
+} from '@/features/battle/lib/battleStore';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
+import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
-import { CalendarDays, Trophy, CheckCircle2, Swords } from 'lucide-react';
+import { toLocalIsoDate } from '@/shared/lib/localDate';
+import { CalendarDays, Trophy, CheckCircle2, Loader2, Swords } from 'lucide-react';
 import '../styles/DailyChallenge.css';
-
-const TODAY = new Date().toISOString().slice(0, 10);
 
 export function DailyChallenge() {
   const { user } = useAuth();
-  const { language, t } = useLanguage();
+  const { showAdult } = useAgeGate();
+  const { language, pick, t } = useLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
+  const todayIso = toLocalIsoDate();
   const [challenge, setChallenge] = useState(null);
   const [completed, setCompleted] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [starting, setStarting] = useState(false);
   const [streak, setStreak] = useState(0);
 
   const fetchChallenge = useCallback(async () => {
     setLoading(true);
     try {
-      const challengeData = await fetchDailyChallengeByDate(TODAY);
+      const challengeData = await fetchDailyChallengeByDate(todayIso);
       setChallenge(challengeData);
 
       if (user && challengeData) {
-        const completion = await fetchDailyChallengeCompletion(user.id, TODAY);
+        const completion = await fetchDailyChallengeCompletion(user.id, todayIso);
         setCompleted(!!completion);
 
         const recentCompletions = await fetchDailyChallengeStreak(user.id, 30);
 
         let streakCount = 0;
-        let expectedDate = new Date();
+        const expectedDate = new Date();
         for (const comp of (recentCompletions || [])) {
-          const expected = expectedDate.toISOString().slice(0, 10);
+          const expected = toLocalIsoDate(expectedDate);
           if (comp.challenge_date === expected) {
-            streakCount++;
+            streakCount += 1;
             expectedDate.setDate(expectedDate.getDate() - 1);
           } else {
             break;
@@ -51,23 +64,73 @@ export function DailyChallenge() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [todayIso, user]);
 
   useEffect(() => {
     fetchChallenge();
   }, [fetchChallenge]);
 
-  const handlePlay = () => {
-    if (challenge?.deck_id) {
-      navigate(`/battle/session?deck=${challenge.deck_id}&daily=${TODAY}`);
-    } else {
+  const handlePlay = async () => {
+    if (!user) {
+      navigate('/login', { state: { from: location } });
+      return;
+    }
+
+    if (!challenge?.deck_id) {
       navigate('/battle');
+      return;
+    }
+
+    setStarting(true);
+    try {
+      const deck = (await fetchPublicBattleDeckById(challenge.deck_id))
+        || getStoredBattleDecks().find((entry) => entry.id === challenge.deck_id)
+        || null;
+
+      if (!deck || (deck.titles?.length || 0) < 2) {
+        toast.error(pick('ไม่พบเด็คของโจทย์วันนี้ กรุณาลองด่านอื่นแทน', 'Daily challenge deck is unavailable right now.'));
+        setStarting(false);
+        return;
+      }
+
+      if (deck.id) {
+        incrementRemotePublicBattleDeckPlayCount(deck.id);
+      }
+
+      const themeTitle = language === 'th'
+        ? (challenge.theme_name_th || challenge.theme_name_en || deck.label)
+        : (challenge.theme_name_en || challenge.theme_name_th || deck.label);
+
+      let session = saveBattleSession(createBattleSession(
+        { ...deck, label: themeTitle || deck.label },
+        {
+          catalogCount: deck.titles.length,
+          excludesAdultContent: !showAdult,
+          dailyChallengeDate: todayIso,
+        },
+      ));
+
+      try {
+        session = saveBattleSession(await persistRemoteBattleSession(user.id, session, {
+          skipEmptyVotePrune: true,
+        }));
+        if (!session.dailyChallengeDate) {
+          session = saveBattleSession({ ...session, dailyChallengeDate: todayIso });
+        }
+      } catch {
+        // Keep local session so user can still play cleanly
+      }
+
+      navigate(`/battle/${session.id}`);
+    } catch (err) {
+      toast.error(err?.message || pick('เริ่มโจทย์ประจำวันไม่สำเร็จ', 'Failed to start daily challenge'));
+      setStarting(false);
     }
   };
 
-  const displayDate = new Date(TODAY + 'T00:00:00').toLocaleDateString(
+  const displayDate = new Date(`${todayIso}T00:00:00`).toLocaleDateString(
     language === 'th' ? 'th-TH' : 'en-US',
-    { weekday: 'long', month: 'long', day: 'numeric' }
+    { weekday: 'long', month: 'long', day: 'numeric' },
   );
 
   return (
@@ -110,11 +173,12 @@ export function DailyChallenge() {
                   </div>
                 ) : (
                   <button
+                    type="button"
                     className="daily-challenge-play-btn"
                     onClick={handlePlay}
-                    disabled={!user}
+                    disabled={starting}
                   >
-                    <Swords size={20} />
+                    {starting ? <Loader2 size={20} className="animate-spin" /> : <Swords size={20} />}
                     {user ? t('dailyChallenge.playNow') : t('dailyChallenge.loginToPlay')}
                   </button>
                 )}

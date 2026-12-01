@@ -114,7 +114,11 @@ export const translations = {
     "welcomeBack": "Welcome back",
     "createCozyAccount": "Create your account",
     "usernamePlaceholder": "AnimeFan99",
-    "emailPlaceholder": "you@example.com"
+    "emailPlaceholder": "you@example.com",
+    "forgotPassword": "Forgot password?",
+    "sendingReset": "Sending link...",
+    "enterEmailFirst": "Please enter your email above first",
+    "resetPasswordSent": "Password reset link sent! Please check your inbox."
   },
   "home": {
     "heroBadge": "Anime / Manga / Manhwa",
@@ -354,6 +358,7 @@ export const translations = {
     "typeManhwa": "Manhwa"
   },
   "titleDetail": {
+    "confirmDelete": "Delete {platform} link for \"{title}\"?",
     "loadingTitle": "Loading title details...",
     "loadingLabel": "Loading",
     "titleNotFound": "Title not found",
@@ -911,6 +916,7 @@ export const translations = {
     "backToHub": "Back to Battle Hub",
     "updateSyncFailed": "Battle updated locally, but cloud sync failed",
     "shareCopied": "Battle result link copied to clipboard",
+    "copiedToClipboard": "Copied to clipboard",
     "shareNotSupported": "Share is not supported on this device",
     "shareFailed": "Failed to share result",
     "exportNotReady": "Battle result is not ready to export",
@@ -1028,6 +1034,7 @@ export const translations = {
     "avatarUrl": "Avatar URL",
     "avatarUrlPlaceholder": "https://...",
     "orUploadAvatar": "Or Upload Avatar",
+    "uploadingPhoto": "Uploading photo...",
     "uploading": "Uploading...",
     "bio": "Bio",
     "bioPlaceholder": "What do you like, what are you into lately, or what is this profile for?",
@@ -1101,6 +1108,7 @@ export const translations = {
     "publicCommentReplyPlaceholder": "Write a reply...",
     "replyingTo": "Replying to",
     "replyBtn": "Reply",
+    "hideReplies": "Hide replies",
     "profileCommentsTitle": "Profile Comments",
     "profileCommentsHint": "Your profile wall comments (Steam style).",
     "profileCommentsLoading": "Loading wall comments...",
@@ -1164,6 +1172,7 @@ export const translations = {
     "noComments": "No comments yet",
     "commentPlaceholder": "Write a comment...",
     "submitComment": "Submit comment",
+    "postFailed": "Failed to publish post. Please try again.",
     "delete": "Delete post"
   },
   "admin": {
@@ -1217,7 +1226,8 @@ export const translations = {
       "themeNameTh": "Theme name (Thai)",
       "themeNameEn": "Theme name (English)",
       "deck": "Battle Deck",
-      "noDeck": "— No deck —"
+      "noDeck": "— No deck —",
+      "loadFailed": "Failed to load daily challenges"
     },
     "common": {
       "refresh": "Refresh",

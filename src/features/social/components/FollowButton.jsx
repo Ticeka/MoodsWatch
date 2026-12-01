@@ -64,7 +64,7 @@ export function FollowButton({ profileUserId, profileUsername, onCountChange }) 
     } finally {
       setIsBusy(false);
     }
-  }, [user?.id, isBusy, isFollowing, profileUserId]);
+  }, [user?.id, isBusy, isFollowing, profileUserId, profileUsername]);
 
   const isOwnProfile = user?.id === profileUserId;
   if (isOwnProfile || !profileUserId) return null;

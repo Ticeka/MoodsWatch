@@ -405,13 +405,10 @@ const TitleGuessClueCard = React.memo(function TitleGuessClueCard({
   justRevealed = false,
   pick,
 }) {
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState(null);
   const clueImageUrl = getTitleGuessClueImageUrl(clue);
   const clueName = getTitleGuessClueName(clue);
-
-  useEffect(() => {
-    setImageFailed(false);
-  }, [clueImageUrl]);
+  const imageFailed = Boolean(clueImageUrl) && failedImageUrl === clueImageUrl;
 
   const label = pick('ใบ', 'Clue');
   const hasImage = Boolean(clueImageUrl) && !imageFailed;
@@ -437,7 +434,7 @@ const TitleGuessClueCard = React.memo(function TitleGuessClueCard({
               src={clueImageUrl}
               alt={pick(`คำใบ้ภาพใบที่ ${clueIndex + 1}`, `Clue image ${clueIndex + 1}`)}
               loading="lazy"
-              onError={() => setImageFailed(true)}
+              onError={() => setFailedImageUrl(clueImageUrl)}
             />
           ) : (
             <div className="party-title-guess-card-fallback" aria-hidden="true">
@@ -1228,17 +1225,18 @@ export const PartyTitleGuessRevealStage = React.memo(function PartyTitleGuessRev
   pick,
 }) {
   const isPixelRevealMode = room?.settings?.presetId === 'pixel-reveal' || room?.settings?.presetId === 'pixel-reveal-choice';
-  const [revealed, setRevealed] = useState(false);
+  const [revealedRoundId, setRevealedRoundId] = useState(null);
+  const revealed = Boolean(round?.id) && revealedRoundId === round.id;
   const statsUpdatedRef = useRef(false);
 
   // Suspense drone → then stop + play result sound
   useEffect(() => {
-    setRevealed(false);
+    const currentRoundId = round?.id || null;
     statsUpdatedRef.current = false;
     startTitleGuessSuspense(1400);
     const id = window.setTimeout(() => {
       stopTitleGuessSuspense();
-      setRevealed(true);
+      setRevealedRoundId(currentRoundId);
     }, 1500);
     return () => {
       window.clearTimeout(id);

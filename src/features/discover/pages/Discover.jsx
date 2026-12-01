@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import toast from 'react-hot-toast';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
 
 import { useAuth } from '@/features/auth/contexts/AuthContext';
@@ -23,8 +22,6 @@ import {
 import { recordAutocompleteSelection } from '../lib/autocompleteFeedback';
 import { buildTitleSearchCandidates } from '../lib/recommend';
 import { getSearchIntent, sortBySearchRelevance } from '../lib/searchMatch';
-import { areSearchPresetsEqual, sanitizeSavedSearch } from '../lib/discoverSearchState';
-import { useDiscoverSavedSearches } from '../hooks/useDiscoverSavedSearches';
 import { useSearchAutocomplete } from '../hooks/useSearchAutocomplete';
 import { useDiscoverFilters } from '../hooks/useDiscoverFilters';
 import { useDiscoverResults } from '../hooks/useDiscoverResults';
@@ -32,12 +29,7 @@ import { useRecentSearches } from '../hooks/useRecentSearches';
 import { useRecoverySuggestions } from '../hooks/useRecoverySuggestions';
 import { useDiscoverAnalytics } from '../hooks/useDiscoverAnalytics';
 
-import {
-  SEARCH_SCOPE_TABS,
-  SUGGESTED_SEARCHES,
-  TITLE_TYPE_TABS,
-  describeSearchPreset,
-} from '../constants/discoverConfig';
+import { TITLE_TYPE_TABS } from '../constants/discoverConfig';
 
 import { DiscoverHero } from '../components/sections/DiscoverHero';
 import { DiscoverSearchField } from '../components/sections/DiscoverSearchField';
@@ -65,7 +57,6 @@ export function Discover() {
     sortBy,
     setScope,
     setTitleType,
-    setTag,
     toggleTag,
     setPage,
     setSortBy,
@@ -73,7 +64,7 @@ export function Discover() {
     resetAll,
   } = useDiscoverFilters();
 
-  const { recentSearches, remember: rememberRecentSearch, clear: clearRecentSearches } = useRecentSearches();
+  const { recentSearches, remember: rememberRecentSearch } = useRecentSearches();
   const {
     titlesState,
     posts,
@@ -81,7 +72,6 @@ export function Discover() {
     tierlists,
     loading,
     error,
-    catalogInfo,
     retry,
   } = useDiscoverResults({
     query,
@@ -95,34 +85,19 @@ export function Discover() {
     t,
   });
 
-  const [hideSeen, setHideSeen] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const filtersPanelId = useId();
   const [searchAutocompleteOpen, setSearchAutocompleteOpen] = useState(false);
   const [highlightedSuggestionIndex, setHighlightedSuggestionIndex] = useState(-1);
-  const [showSearchWorkbench, setShowSearchWorkbench] = useState(false);
-  const [editingSavedSearchId, setEditingSavedSearchId] = useState(null);
-  const [savedSearchLabelDraft, setSavedSearchLabelDraft] = useState('');
 
   const searchInputRef = useRef(null);
   const searchFormRef = useRef(null);
-  const savedSearchInputRef = useRef(null);
   const browseSectionRef = useRef(null);
-  const helperChipRefs = useRef([]);
 
   const { watchlist } = useWatchlist();
   const { hiddenFromDiscoveryIds } = useHiddenTitles();
   const { prefs } = useProfilePreferences();
-  const {
-    savedSearches,
-    isLoading: isSavedSearchesLoading,
-    error: savedSearchesError,
-    saveSearch,
-    renameSearch,
-    togglePinSearch,
-    deleteSearch,
-    clearAllSearches,
-  } = useDiscoverSavedSearches(t);
+  const hideSeen = Boolean(prefs.hideSeenByDefault);
 
   const recommendationState = useMemo(
     () => buildRecommendationState(watchlist, prefs, hiddenFromDiscoveryIds),
@@ -138,22 +113,15 @@ export function Discover() {
   });
 
   useEffect(() => {
-    setHideSeen(prefs.hideSeenByDefault);
-  }, [prefs.hideSeenByDefault]);
-
-  useEffect(() => {
     const handleClickOutside = (event) => {
       if (searchFormRef.current && !searchFormRef.current.contains(event.target)) {
         setSearchAutocompleteOpen(false);
+        setHighlightedSuggestionIndex(-1);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  useEffect(() => {
-    setHighlightedSuggestionIndex(-1);
-  }, [query, searchAutocompleteOpen]);
 
   useEffect(() => {
     const normalizedQuery = query.trim();
@@ -164,14 +132,6 @@ export function Discover() {
     }, 1400);
     return () => window.clearTimeout(timeoutId);
   }, [query, rememberRecentSearch]);
-
-  useEffect(() => {
-    if (!editingSavedSearchId) return;
-    window.requestAnimationFrame(() => {
-      savedSearchInputRef.current?.focus();
-      savedSearchInputRef.current?.select();
-    });
-  }, [editingSavedSearchId]);
 
   const filteredTitles = useMemo(() => (
     filterSeenTitles(
@@ -203,13 +163,12 @@ export function Discover() {
   const hasAnyQuery = normalizedQuery.length > 0;
   const hasCommittedQuery = normalizedQuery.length >= 2;
   const hasActiveTag = Boolean(tag);
-  const isIdleDiscover = scope === 'all' && !hasAnyQuery && !hasActiveTag;
   const hasAnyLoading = loading.titles || loading.posts || loading.people || loading.tierlists;
   const visibleTitleCount = rankedTitles.length;
   const titleScopeCount = titlesState.total;
-  const allScopeCount = visibleTitleCount + posts.length + profiles.length + tierlists.length;
-  const hasDiscoverFilters = hasCommittedQuery || hasActiveTag || scope !== 'all' || titleType !== 'all';
-  const showScopeCounts = hasAnyQuery || hasActiveTag || scope !== 'all' || titleType !== 'all' || hasAnyLoading;
+  const hiddenOnCurrentPage = Math.max(0, titlesState.items.length - visibleTitleCount);
+  const effectiveTitleTotal = Math.max(visibleTitleCount, (titleScopeCount || visibleTitleCount) - hiddenOnCurrentPage);
+  const allScopeCount = effectiveTitleTotal + posts.length + profiles.length + tierlists.length;
 
   const noResultsEverywhere = !hasAnyLoading
     && visibleTitleCount === 0
@@ -307,14 +266,6 @@ export function Discover() {
     browseSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
 
-  const applySearchPreset = useCallback((preset, source = 'preset') => {
-    applyFilterPreset(preset);
-    setSearchAutocompleteOpen(false);
-    setHighlightedSuggestionIndex(-1);
-    if (preset.query) rememberRecentSearch(preset.query);
-    analytics.trackPresetApply(preset, source);
-  }, [analytics, applyFilterPreset, rememberRecentSearch]);
-
   const handleAutocompleteSelect = useCallback((item = null) => {
     const nextRecentTerm = item?.searchTerm || query.trim();
     if (nextRecentTerm) rememberRecentSearch(nextRecentTerm);
@@ -356,91 +307,13 @@ export function Discover() {
   const clearActiveFilters = useCallback(() => {
     resetAll();
     setSearchAutocompleteOpen(false);
+    setHighlightedSuggestionIndex(-1);
     window.requestAnimationFrame(() => { searchInputRef.current?.focus(); });
   }, [resetAll]);
 
-  const currentSearchPreset = useMemo(() => sanitizeSavedSearch({
-    id: 'current',
-    query,
-    tag,
-    scope,
-    titleType,
-  }), [query, scope, tag, titleType]);
-
-  const hasSavableSearch = Boolean(currentSearchPreset);
-  const isCurrentSearchSaved = currentSearchPreset
-    ? savedSearches.some((entry) => areSearchPresetsEqual(entry, currentSearchPreset))
-    : false;
-
-  const saveCurrentSearch = useCallback(() => {
-    if (!currentSearchPreset) return;
-    void saveSearch({ ...currentSearchPreset, label: describeSearchPreset(currentSearchPreset, t) });
-    analytics.trackSavedSearchCreate();
-    toast.success(t('discover.savedSearchCreated'));
-  }, [analytics, currentSearchPreset, saveSearch, t]);
-
-  const startSavedSearchRename = useCallback((entry) => {
-    setEditingSavedSearchId(entry.id);
-    setSavedSearchLabelDraft(entry.label || describeSearchPreset(entry, t));
-  }, [t]);
-
-  const cancelSavedSearchRename = useCallback(() => {
-    setEditingSavedSearchId(null);
-    setSavedSearchLabelDraft('');
-  }, []);
-
-  const submitSavedSearchRename = useCallback(async (entry) => {
-    const nextLabel = savedSearchLabelDraft.trim();
-    await renameSearch(entry.id, nextLabel);
-    analytics.trackSavedSearchUpdate(entry, 'rename', { hasCustomLabel: Boolean(nextLabel) });
-    toast.success(t('discover.savedSearchRenamed'));
-    cancelSavedSearchRename();
-  }, [analytics, cancelSavedSearchRename, renameSearch, savedSearchLabelDraft, t]);
-
-  const handleSavedSearchPinToggle = useCallback(async (entry) => {
-    await togglePinSearch(entry.id);
-    analytics.trackSavedSearchUpdate(entry, entry.pinned ? 'unpin' : 'pin');
-  }, [analytics, togglePinSearch]);
-
-  const handleSavedSearchDelete = useCallback(async (entry) => {
-    const confirmed = window.confirm(
-      language === 'th'
-        ? `ลบชุดค้นหาที่บันทึก "${describeSearchPreset(entry, t)}" ใช่ไหม?`
-        : `Delete saved search "${describeSearchPreset(entry, t)}"?`,
-    );
-    if (!confirmed) return;
-    if (editingSavedSearchId === entry.id) cancelSavedSearchRename();
-    await deleteSearch(entry.id);
-    analytics.trackSavedSearchDelete(entry);
-    toast.success(t('discover.savedSearchDeleted'));
-  }, [analytics, cancelSavedSearchRename, deleteSearch, editingSavedSearchId, language, t]);
-
-  const handleClearSavedSearches = useCallback(() => {
-    const confirmed = window.confirm(
-      language === 'th' ? 'ลบการค้นหาที่บันทึกไว้ทั้งหมดใช่ไหม?' : 'Delete all saved searches?',
-    );
-    if (!confirmed) return;
-    cancelSavedSearchRename();
-    void clearAllSearches();
-    analytics.trackSavedSearchDelete(null, 'clear_all');
-    toast.success(t('discover.savedSearchesCleared'));
-  }, [analytics, cancelSavedSearchRename, clearAllSearches, language, t]);
-
-  const isSearchWorkbenchOpen = showSearchWorkbench || Boolean(editingSavedSearchId);
-  const renderedSavedSearches = isSearchWorkbenchOpen ? savedSearches : [];
-
-  const visibleRecentSearches = hasAnyQuery ? [] : recentSearches;
-  const helperChipCount = visibleRecentSearches.length + SUGGESTED_SEARCHES.length + renderedSavedSearches.length;
-  const recentSearchOffset = 0;
-  const suggestedSearchOffset = visibleRecentSearches.length;
-  const savedSearchOffset = visibleRecentSearches.length + SUGGESTED_SEARCHES.length;
-  helperChipRefs.current.length = helperChipCount;
-
-  const focusHelperChip = useCallback((index) => {
-    if (!helperChipCount) return;
-    const nextIndex = ((index % helperChipCount) + helperChipCount) % helperChipCount;
-    helperChipRefs.current[nextIndex]?.focus();
-  }, [helperChipCount]);
+  const safeHighlightedIndex = highlightedSuggestionIndex < autocomplete.flatItems.length
+    ? highlightedSuggestionIndex
+    : -1;
 
   const handleSearchInputKeyDown = useCallback((event) => {
     const flatItems = autocomplete.flatItems;
@@ -455,9 +328,9 @@ export function Discover() {
         setHighlightedSuggestionIndex((current) => (current <= 0 ? flatItems.length - 1 : current - 1));
         return;
       }
-      if (event.key === 'Enter' && highlightedSuggestionIndex >= 0) {
+      if (event.key === 'Enter' && safeHighlightedIndex >= 0) {
         event.preventDefault();
-        const selectedItem = flatItems[highlightedSuggestionIndex];
+        const selectedItem = flatItems[safeHighlightedIndex];
         if (selectedItem?.href) {
           navigate(selectedItem.href);
           handleAutocompleteSelect(selectedItem);
@@ -469,36 +342,8 @@ export function Discover() {
     if (event.key === 'Escape') {
       setSearchAutocompleteOpen(false);
       setHighlightedSuggestionIndex(-1);
-      return;
     }
-
-    if (!helperChipCount) return;
-
-    if (event.key === 'ArrowDown') {
-      event.preventDefault();
-      focusHelperChip(0);
-    }
-    if (event.key === 'ArrowUp') {
-      event.preventDefault();
-      focusHelperChip(helperChipCount - 1);
-    }
-  }, [autocomplete.flatItems, focusHelperChip, handleAutocompleteSelect, helperChipCount, highlightedSuggestionIndex, navigate, searchAutocompleteOpen]);
-
-  const handleHelperChipKeyDown = useCallback((event, index) => {
-    if (!helperChipCount) return;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      focusHelperChip(index + 1);
-    }
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      focusHelperChip(index - 1);
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      searchInputRef.current?.focus();
-    }
-  }, [focusHelperChip, helperChipCount]);
+  }, [autocomplete.flatItems, handleAutocompleteSelect, navigate, safeHighlightedIndex, searchAutocompleteOpen]);
 
   const emptyStateAction = (
     <DiscoverRecoveryActions
@@ -512,13 +357,6 @@ export function Discover() {
 
   const scopeCounts = {
     all: allScopeCount,
-    titles: titleScopeCount,
-    posts: posts.length,
-    people: profiles.length,
-    tierlists: tierlists.length,
-  };
-
-  const laneCounts = {
     titles: titleScopeCount,
     posts: posts.length,
     people: profiles.length,
@@ -554,18 +392,23 @@ export function Discover() {
               onQueryChange={(next) => {
                 updateQuery(next);
                 setSearchAutocompleteOpen(true);
+                setHighlightedSuggestionIndex(-1);
               }}
-              onClear={() => updateQuery('')}
+              onClear={() => {
+                updateQuery('');
+                setHighlightedSuggestionIndex(-1);
+              }}
               onFocus={() => setSearchAutocompleteOpen(true)}
               onKeyDown={handleSearchInputKeyDown}
               onSubmit={handleSearchSubmit}
               autocomplete={autocomplete}
               isOpen={searchAutocompleteOpen}
-              highlightedIndex={highlightedSuggestionIndex}
+              highlightedIndex={safeHighlightedIndex}
               onAutocompleteSelect={handleAutocompleteSelect}
               onSearchAll={() => {
                 if (query.trim()) rememberRecentSearch(query.trim());
                 setSearchAutocompleteOpen(false);
+                setHighlightedSuggestionIndex(-1);
                 window.requestAnimationFrame(scrollToBrowseSection);
               }}
             />

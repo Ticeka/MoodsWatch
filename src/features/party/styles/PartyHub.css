@@ -3322,16 +3322,7 @@
 }
 
 .ppx-hero::after {
-  content: "";
-  position: absolute;
-  right: clamp(1rem, 4vw, 3.2rem);
-  bottom: -0.35rem;
-  width: min(24rem, 38vw);
-  height: 0.55rem;
-  border-radius: 8px 8px 0 0;
-  background: linear-gradient(90deg, var(--ppx-rose), var(--ppx-amber), var(--ppx-sky), var(--ppx-leaf));
-  opacity: 0.95;
-  pointer-events: none;
+  display: none;
 }
 
 .ppx-hero-copy {
@@ -3347,7 +3338,7 @@
   max-width: 14ch;
   font-size: clamp(2.75rem, 7vw, 5rem);
   font-weight: 900;
-  line-height: 0.96;
+  line-height: 1.08;
   text-wrap: balance;
 }
 
@@ -3362,11 +3353,11 @@
   position: absolute;
   left: 0.08em;
   right: 0.02em;
-  bottom: 0.05em;
-  height: 0.15em;
+  bottom: -0.06em;
+  height: 0.12em;
   z-index: -1;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--ppx-amber) 34%, transparent);
+  background: color-mix(in srgb, var(--ppx-amber) 32%, transparent);
 }
 
 .ppx-sub {

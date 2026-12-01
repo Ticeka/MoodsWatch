@@ -255,7 +255,13 @@ export function AdminTitleEdit() {
   const [trailerFetchState, setTrailerFetchState] = useState({ status: 'idle', message: '' });
 
   const trailerPreview = useMemo(
-    () => normalizeTrailer(formData),
+    () => normalizeTrailer({
+      trailer_source: formData.trailer_source,
+      trailer_site: formData.trailer_site,
+      trailer_thumbnail_url: formData.trailer_thumbnail_url,
+      trailer_url: formData.trailer_url,
+      trailer_video_id: formData.trailer_video_id,
+    }),
     [
       formData.trailer_source,
       formData.trailer_site,

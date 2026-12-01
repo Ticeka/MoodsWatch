@@ -94,7 +94,7 @@ export function Profile() {
     });
     setShareError('');
     setShareSuccess('');
-  }, [profile.is_profile_public, profile.username]);
+  }, [profile.allow_profile_comments, profile.is_profile_public, profile.username]);
 
   const watchStats = useMemo(() => watchlist.reduce((acc, item) => {
     acc.total += 1;

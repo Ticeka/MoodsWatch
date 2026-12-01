@@ -200,7 +200,7 @@ export function LanguageProvider({ children }) {
   const value = useMemo(() => ({
     language,
     setLanguage,
-    toggleLanguage: () => setLanguage((current) => (current === 'th' ? 'th' : 'en')),
+    toggleLanguage: () => setLanguage((current) => (current === 'th' ? 'en' : 'th')),
     t: (key, values) => {
       const resolved = resolveTranslation(translationMaps[language], key)
         ?? resolveTranslation(translationMaps.en, key)

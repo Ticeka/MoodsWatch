@@ -6,7 +6,7 @@ import { useHiddenTitles } from '@/features/profile/hooks/useHiddenTitles';
 import { useTopTitles } from '@/features/profile/hooks/useTopTitles';
 import { useWatchlist } from '@/features/watchlist/contexts/WatchlistContext';
 import { LIST_STATUS_OPTIONS, MOODS, getLocalizedMoodName, getLocalizedLabel } from '@/shared/data/moods';
-import { Bookmark, Eye, EyeOff, Heart, ListPlus, Star, Trophy, TrendingUp } from 'lucide-react';
+import { Bookmark, Eye, EyeOff, Heart, ImageOff, ListPlus, Star, Trophy, TrendingUp } from 'lucide-react';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { getTitleFormatBadge } from '@/shared/lib/titleType';
 import './Card.css';
@@ -28,6 +28,13 @@ export const TitleCard = React.memo(function TitleCard({ title, hideActions = fa
   const listItem = getItem(title.id);
   const hidden = isHidden(title.id);
   const [showStatusMenu, setShowStatusMenu] = useState(false);
+  const [failedCoverUrl, setFailedCoverUrl] = useState(null);
+  const isCoverMissing = !title.cover || failedCoverUrl === title.cover;
+  const localizedTitle = (language === 'th' ? title.title_th : title.title_en)
+    || title.title_en
+    || title.title_th
+    || title.title_native
+    || '';
 
   const statusLabel = currentStatus
     ? statusOptionMap.get(currentStatus) || null
@@ -144,16 +151,28 @@ export const TitleCard = React.memo(function TitleCard({ title, hideActions = fa
   return (
     <Link to={`/title/${title.slug}`} className="title-card">
       <div className="card-image-wrapper">
-        <img
-          src={title.cover}
-          alt={title.title_en || title.title_th}
-          className="card-image"
-          loading={priority ? 'eager' : 'lazy'}
-          decoding="async"
-          fetchPriority={priority ? 'high' : undefined}
-          width={280}
-          height={420}
-        />
+        {!isCoverMissing ? (
+          <img
+            src={title.cover}
+            alt={localizedTitle}
+            className="card-image"
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            fetchPriority={priority ? 'high' : undefined}
+            width={280}
+            height={420}
+            onError={() => setFailedCoverUrl(title.cover)}
+          />
+        ) : (
+          <div
+            className="card-image card-image-fallback"
+            role="img"
+            aria-label={localizedTitle}
+          >
+            <ImageOff size={26} aria-hidden="true" />
+            <span>{localizedTitle}</span>
+          </div>
+        )}
         {(favorite || topTitle) && (
           <div className="card-persistent-pills">
             {favorite && <div className="card-favorite-pill">{t('card.favorite')}</div>}
@@ -265,7 +284,7 @@ export const TitleCard = React.memo(function TitleCard({ title, hideActions = fa
           {title.status === 'completed' && <span className="badge status-badge">{t('card.completed')}</span>}
         </div>
 
-        <h3 className="card-title">{title.title_th || title.title_en}</h3>
+        <h3 className="card-title">{localizedTitle}</h3>
 
         {(title.moods && title.moods.length > 0) && (
           <div className="card-mood-tags">

@@ -114,7 +114,11 @@ export const translations = {
     "welcomeBack": "ยินดีต้อนรับกลับ",
     "createCozyAccount": "สร้างบัญชีผู้ใช้",
     "usernamePlaceholder": "AnimeFan99",
-    "emailPlaceholder": "you@example.com"
+    "emailPlaceholder": "you@example.com",
+    "forgotPassword": "ลืมรหัสผ่าน?",
+    "sendingReset": "กำลังส่งลิงก์...",
+    "enterEmailFirst": "กรุณากรอกอีเมลด้านบนก่อนกดลืมรหัสผ่าน",
+    "resetPasswordSent": "ส่งลิงก์ตั้งรหัสผ่านใหม่ไปที่อีเมลแล้ว กรุณาตรวจสอบกล่องจดหมาย"
   },
   "home": {
     "heroBadge": "อนิเมะ / มังงะ / มันฮวา",
@@ -134,7 +138,7 @@ export const translations = {
     "trendingOptions": "เรียงและกรอง",
     "trendingEmpty": "ไม่มีเรื่องมาแรงให้แสดงตอนนี้",
     "randomDialogLabel": "หน้าต่างสุ่มเรื่อง",
-    "discoverLink": "ไปที่ Discover",
+    "discoverLink": "ไปที่หน้าค้นหา",
     "watchlistLink": "เปิดลิสต์ของฉัน",
     "heroQuickLinks": "ทางลัดหน้าแรก",
     "discoverShortcut": "สำรวจ",
@@ -354,6 +358,7 @@ export const translations = {
     "typeManhwa": "มันฮวา"
   },
   "titleDetail": {
+    "confirmDelete": "ลบลิงก์ {platform} ของ \"{title}\" ใช่หรือไม่?",
     "loadingTitle": "กำลังโหลดรายละเอียดเรื่อง...",
     "loadingLabel": "กำลังโหลด",
     "titleNotFound": "ไม่พบเรื่องนี้",
@@ -911,6 +916,7 @@ export const translations = {
     "backToHub": "กลับไปหน้า Battle Hub",
     "updateSyncFailed": "อัปเดตแบทเทิลในเครื่องแล้ว แต่อัปโหลดขึ้นคลาวด์ไม่สำเร็จ",
     "shareCopied": "คัดลอกลิงก์ผลลัพธ์แล้ว",
+    "copiedToClipboard": "คัดลอกไปยังคลิปบอร์ดแล้ว",
     "shareNotSupported": "อุปกรณ์นี้ยังไม่รองรับการแชร์",
     "shareFailed": "แชร์ผลลัพธ์ไม่สำเร็จ",
     "exportNotReady": "ผลลัพธ์แบทเทิลยังไม่พร้อมสำหรับส่งออก",
@@ -1028,6 +1034,7 @@ export const translations = {
     "avatarUrl": "URL รูปโปรไฟล์",
     "avatarUrlPlaceholder": "https://...",
     "orUploadAvatar": "หรืออัปโหลดรูปโปรไฟล์",
+    "uploadingPhoto": "กำลังอัปโหลดรูป...",
     "uploading": "กำลังอัปโหลด...",
     "bio": "ประวัติย่อ",
     "bioPlaceholder": "ชอบแนวไหน ช่วงนี้กำลังดูอะไร หรือแนะนำตัวสั้นๆ",
@@ -1101,6 +1108,7 @@ export const translations = {
     "publicCommentReplyPlaceholder": "เขียนตอบกลับ...",
     "replyingTo": "ตอบกลับ",
     "replyBtn": "ตอบกลับ",
+    "hideReplies": "ซ่อนการตอบกลับ",
     "profileCommentsTitle": "Profile Comments",
     "profileCommentsHint": "คอมเมนต์บนวอลล์โปรไฟล์ของคุณ (แบบ Steam)",
     "profileCommentsLoading": "กำลังโหลดคอมเมนต์...",
@@ -1164,6 +1172,7 @@ export const translations = {
     "noComments": "ยังไม่มีความคิดเห็น",
     "commentPlaceholder": "เขียนความคิดเห็น...",
     "submitComment": "ส่งความคิดเห็น",
+    "postFailed": "โพสต์ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
     "delete": "ลบโพสต์"
   },
   "admin": {
@@ -1217,7 +1226,8 @@ export const translations = {
       "themeNameTh": "ชื่อธีม (ไทย)",
       "themeNameEn": "ชื่อธีม (English)",
       "deck": "Battle Deck",
-      "noDeck": "— ไม่เลือกเด็ค —"
+      "noDeck": "— ไม่เลือกเด็ค —",
+      "loadFailed": "โหลดโจทย์ประจำวันไม่สำเร็จ"
     },
     "common": {
       "refresh": "รีเฟรช",

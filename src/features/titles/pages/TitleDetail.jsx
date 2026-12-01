@@ -17,7 +17,7 @@ import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { LIST_STATUS_OPTIONS, getLocalizedLabel } from '@/shared/data/moods';
 import { matchesAgeGateMode } from '@/shared/lib/ageGate';
 import { getTitleTypeMeta } from '@/shared/lib/titleType';
-import { ChevronLeft, ChevronRight, ExternalLink, Flag, Link as LinkIcon, Loader2, Music, Play, PlayCircle, Plus, Star, Trash2, Trophy } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Flag, ImageOff, Link as LinkIcon, Loader2, Music, Play, PlayCircle, Plus, Star, Trash2, Trophy } from 'lucide-react';
 import { ThemeSongModal } from '@/shared/components/ui/ThemeSongModal';
 import { TitleReviews } from '@/features/titles/components/TitleReviews';
 import { buildTitlePersonRouteId } from '@/features/titles/lib/titlePeople';
@@ -96,6 +96,7 @@ export function TitleDetail() {
   const [activeSongTab, setActiveSongTab] = useState('OP');
   const [activeSong, setActiveSong] = useState(null);
   const [songPage, setSongPage] = useState(0);
+  const [failedCoverUrl, setFailedCoverUrl] = useState(null);
   const similarRailRef = useRef(null);
   const castRailRef = useRef(null);
   const watchlistRef = useRef(watchlist);
@@ -491,14 +492,35 @@ export function TitleDetail() {
 
   return (
     <div className="title-detail animate-fade-in">
-      <div className="banner-bg" style={{ backgroundImage: `url(${title.banner || title.cover})` }}>
+      <div
+        className="banner-bg"
+        style={(title.banner || (title.cover && failedCoverUrl !== title.cover))
+          ? { backgroundImage: `url(${title.banner || title.cover})` }
+          : undefined}
+      >
         <div className="banner-overlay"></div>
       </div>
 
       <div className="container relative z-10 detail-content">
         <div className="detail-header">
           <div className="cover-wrapper animate-scale-in">
-            <img src={title.cover} alt={title.title_en || title.title_th} className="detail-cover" />
+            {title.cover && failedCoverUrl !== title.cover ? (
+              <img
+                src={title.cover}
+                alt={title.title_en || title.title_th}
+                className="detail-cover"
+                onError={() => setFailedCoverUrl(title.cover)}
+              />
+            ) : (
+              <div
+                className="detail-cover detail-cover-fallback"
+                role="img"
+                aria-label={title.title_en || title.title_th}
+              >
+                <ImageOff size={32} aria-hidden="true" />
+                <span>{title.title_th || title.title_en}</span>
+              </div>
+            )}
             <div className="cover-score-bar">
               <div className="score-item">
                 <span className="score-label">{t('titleDetail.score')}</span>

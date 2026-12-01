@@ -224,6 +224,18 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
+  const resetPassword = useCallback(async (email) => {
+    if (!supabase) throw new Error('Supabase client is not available');
+    const normalizedEmail = String(email || '').trim();
+    if (!normalizedEmail) {
+      throw new Error('Email is required');
+    }
+    const redirectTo = `${window.location.origin}/login`;
+    const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, { redirectTo });
+    if (error) throw error;
+    return true;
+  }, []);
+
   const signOut = useCallback(async () => {
     if (!supabase) throw new Error('Supabase client is not available');
 
@@ -254,9 +266,10 @@ export function AuthProvider({ children }) {
     signInWithEmail,
     signUpWithEmail,
     signInWithProvider,
+    resetPassword,
     signOut,
     updateUserProfile,
-  }), [user, session, isLoading, isProfileLoading, signInWithEmail, signUpWithEmail, signInWithProvider, signOut, updateUserProfile]);
+  }), [user, session, isLoading, isProfileLoading, signInWithEmail, signUpWithEmail, signInWithProvider, resetPassword, signOut, updateUserProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

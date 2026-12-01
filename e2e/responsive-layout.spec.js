@@ -62,6 +62,76 @@ test('PromptPay can be opened from the bottom of the mobile drawer', async ({ pa
   await expect(drawer).toHaveCount(0);
 });
 
+test('mobile support prompt fits at 320px and opens the enabled payment option', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    window.localStorage.setItem('moodswatch-donate-config', JSON.stringify({
+      enabled: true,
+      campaignNameTh: 'สนับสนุนผ่าน PromptPay',
+    }));
+    window.localStorage.setItem('moodswatch-support-config', JSON.stringify({
+      kickerTh: 'มุมขอกำลังใจเล็ก ๆ',
+      titleTh: 'อยู่เป็นเพื่อนเรามาสักพักแล้ว...',
+    }));
+  });
+  await page.route('**/rest/v1/donate_config?*', (route) => route.fulfill({
+    json: { enabled: true, campaign_name_th: 'สนับสนุนผ่าน PromptPay' },
+  }));
+  await page.goto('/');
+
+  const menu = page.getByRole('button', { name: 'เปิดเมนู', exact: true });
+  await menu.focus();
+  await page.evaluate(() => window.dispatchEvent(new Event('moodswatch:support-modal-open')));
+  const support = page.getByRole('dialog', { name: 'สนับสนุน MoodsWatch' });
+  const close = support.getByRole('button', { name: 'ปิดหน้าต่างสนับสนุน' });
+  await expect(support).toBeInViewport({ ratio: 1 });
+  await expect(support.locator('.coffee-support-kicker')).toHaveCount(0);
+  await expect(close).toBeFocused();
+  const { width, height } = await close.boundingBox();
+  expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+  await support.getByRole('checkbox', { name: 'ไม่แสดงอีกในวันนี้' }).check();
+  await close.click();
+  await expect(support).toBeHidden();
+  await expect(menu).toBeFocused();
+  expect(await page.evaluate(() => localStorage.getItem('moodswatch-support-modal-dismiss-today'))).toBeTruthy();
+
+  await page.evaluate(() => window.dispatchEvent(new Event('moodswatch:support-modal-open')));
+  await support.getByRole('button', { name: 'โดเนทผ่าน PromptPay' }).click();
+  await expect(support).toBeHidden();
+  await expect(page.getByRole('dialog', { name: 'สนับสนุนผ่าน PromptPay' })).toBeVisible();
+});
+
+test('the desktop support close button stays reachable with long custom copy', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    window.localStorage.setItem('moodswatch-support-config', JSON.stringify({
+      kickerTh: 'ข้อความเพิ่มเติมจากทีม',
+      titleTh: 'ขอบคุณที่ช่วยสนับสนุน',
+      bodyTh: 'ทุกการสนับสนุนช่วยให้ทีมพัฒนาเว็บต่อได้ '.repeat(70),
+    }));
+  });
+  await page.goto('/');
+
+  const search = page.locator('.header-cmdk-btn');
+  await search.focus();
+  await page.evaluate(() => window.dispatchEvent(new Event('moodswatch:support-modal-open')));
+  const support = page.getByRole('dialog', { name: 'ขอบคุณที่ช่วยสนับสนุน' });
+  await expect(support.locator('.coffee-support-kicker')).toHaveText('ข้อความเพิ่มเติมจากทีม');
+  const close = support.getByRole('button', { name: 'ปิดหน้าต่างสนับสนุน' });
+  const initialBounds = await close.boundingBox();
+  const scrollTop = await support.locator('.coffee-support-content').evaluate((content) => {
+    content.scrollTop = content.scrollHeight;
+    return content.scrollTop;
+  });
+  expect(scrollTop).toBeGreaterThan(0);
+  expect(await close.boundingBox()).toEqual(initialBounds);
+  await page.keyboard.press('Escape');
+  await expect(support).toBeHidden();
+  await expect(search).toBeFocused();
+});
+
 test('desktop search and Discover remain available across header breakpoints', async ({ page }) => {
   await page.goto('/');
   const desktopNav = page.getByRole('navigation', { name: 'เมนูหลัก' });

@@ -46,8 +46,8 @@ const tierlistQueriesApi = await import('@/features/tierlist/api/tierlistRemoteQ
 const tierlistSupportApi = await import('@/features/tierlist/api/tierlistRemoteSupportApi.js');
 const tierlistBrowseApi = await import('@/features/tierlist/api/tierlistBrowseApi.js');
 
-const LATENCY_MS = Number(process.env.BENCH_LATENCY_MS ?? 30);
-const ITER = Math.max(3, Number(process.env.BENCH_ITER ?? 25));
+const LATENCY_MS = Number(globalThis.process?.env?.BENCH_LATENCY_MS ?? 30);
+const ITER = Math.max(3, Number(globalThis.process?.env?.BENCH_ITER ?? 25));
 
 function quantile(sorted, q) {
   if (sorted.length === 0) return 0;

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, ChevronDown, Flame, SlidersHorizontal } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { TitleCard } from '@/shared/components/ui/Card';
 import { EmptyState } from '@/shared/components/ui/EmptyState';
@@ -26,7 +26,14 @@ export function HomeTrendingSection({
     <section className="section trending-section">
       <div className="container">
         <SectionHeader
-          title={t('home.trendingNow')}
+          title={(
+            <span className="section-heading-with-icon">
+              <span className="section-heading-icon" aria-hidden="true">
+                <Flame size={18} />
+              </span>
+              {t('home.trendingNow')}
+            </span>
+          )}
           action={(
             <details className="trending-options">
               <summary className="home-options-summary" aria-label={t('home.trendingOptions')}>

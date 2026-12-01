@@ -7,21 +7,30 @@ import '../styles/FollowListModal.css';
 
 export function FollowListModal({ profileUserId, kind, onClose }) {
   const { language } = useLanguage();
-  const [users, setUsers] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState('');
+  const fetchKey = `${profileUserId || ''}::${kind}`;
+  const [listState, setListState] = useState({ key: '', users: [], error: '' });
+  const isLoading = Boolean(profileUserId) && listState.key !== fetchKey;
+  const users = isLoading ? [] : listState.users;
+  const error = isLoading ? '' : listState.error;
 
   useEffect(() => {
-    if (!profileUserId) return;
+    if (!profileUserId) return undefined;
     let cancelled = false;
-    setIsLoading(true);
-    setError('');
     fetchFollowList(profileUserId, kind)
-      .then((rows) => { if (!cancelled) setUsers(rows); })
-      .catch(() => { if (!cancelled) setError(language === 'th' ? 'โหลดไม่สำเร็จ' : 'Failed to load'); })
-      .finally(() => { if (!cancelled) setIsLoading(false); });
+      .then((rows) => {
+        if (!cancelled) setListState({ key: fetchKey, users: rows || [], error: '' });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setListState({
+            key: fetchKey,
+            users: [],
+            error: language === 'th' ? 'โหลดไม่สำเร็จ' : 'Failed to load',
+          });
+        }
+      });
     return () => { cancelled = true; };
-  }, [profileUserId, kind, language]);
+  }, [fetchKey, kind, language, profileUserId]);
 
   useEffect(() => {
     const onKey = (event) => { if (event.key === 'Escape') onClose(); };

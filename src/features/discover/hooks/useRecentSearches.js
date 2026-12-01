@@ -7,15 +7,11 @@ import {
 } from '../lib/discoverSearchState';
 
 export function useRecentSearches() {
-  const [recentSearches, setRecentSearches] = useState([]);
+  const [recentSearches, setRecentSearches] = useState(() => readRecentSearches());
 
   const refresh = useCallback(() => {
     setRecentSearches(readRecentSearches());
   }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
 
   useEffect(() => {
     window.addEventListener('focus', refresh);

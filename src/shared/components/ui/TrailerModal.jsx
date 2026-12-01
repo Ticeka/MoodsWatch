@@ -18,7 +18,13 @@ export function TrailerModal({ embedUrl, watchUrl, title, onClose }) {
 
   return (
     <div className="trailer-modal-backdrop" onClick={onClose}>
-      <div className="trailer-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="trailer-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title || 'Trailer'}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="trailer-modal-header">
           {title && <span className="trailer-modal-title">{title}</span>}
           <div className="trailer-modal-controls">

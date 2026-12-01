@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
-import { BarChart2, Clock, Star, TrendingUp } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { BarChart2, Clock, Compass, Star, TrendingUp } from 'lucide-react';
 import { useWatchlist } from '@/features/watchlist/contexts/WatchlistContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
+import { toLocalIsoDate } from '@/shared/lib/localDate';
 import '../styles/Stats.css';
 
 const MONTH_NAMES = {
@@ -88,11 +90,16 @@ function buildHeatmap(activityMap) {
       if (cur > today) {
         week.push(null);
       } else {
-        const iso = cur.toISOString().slice(0, 10);
+        const iso = toLocalIsoDate(cur);
         const count = activityMap.get(iso) || 0;
         const month = cur.getMonth();
         if (d === 0 && month !== seenMonth) {
-          monthLabels.push({ weekIdx, month });
+          const prevLabel = monthLabels[monthLabels.length - 1];
+          if (!prevLabel || weekIdx - prevLabel.weekIdx >= 3) {
+            monthLabels.push({ weekIdx, month });
+          } else if (monthLabels.length === 1 && prevLabel.weekIdx === 0) {
+            monthLabels[0] = { weekIdx, month };
+          }
           seenMonth = month;
         }
         week.push({ date: iso, count, month: cur.getMonth() });
@@ -217,57 +224,66 @@ export function Stats() {
         </div>
       </section>
 
-      {/* Top Genres Bar Chart */}
-      <section className="stats-section">
-        <h2 className="stats-section-title">
-          <TrendingUp size={16} />
-          {t('stats.topGenres')}
-        </h2>
-        {topGenres.length === 0 ? (
-          <div className="stats-empty">{t('stats.noData')}</div>
-        ) : (
-          <div className="stats-bars">
-            {topGenres.map((g) => (
-              <div key={g.name} className="stats-bar-row">
-                <div className="stats-bar-label">{g.name}</div>
-                <div className="stats-bar-track">
-                  <div
-                    className="stats-bar-fill"
-                    style={{ width: `${(g.count / maxCount) * 100}%` }}
-                  />
+      {/* Top Genres Bar Chart & Breakdown */}
+      {topGenres.length === 0 ? (
+        <section className="stats-section">
+          <h2 className="stats-section-title">
+            <TrendingUp size={16} />
+            {t('stats.topGenres')}
+          </h2>
+          <div className="stats-empty stats-empty-card">
+            <p>{t('stats.noData')}</p>
+            <Link to="/discover" className="btn btn-primary stats-empty-cta">
+              <Compass size={16} />
+              <span>{t('home.discoverLink')}</span>
+            </Link>
+          </div>
+        </section>
+      ) : (
+        <>
+          <section className="stats-section">
+            <h2 className="stats-section-title">
+              <TrendingUp size={16} />
+              {t('stats.topGenres')}
+            </h2>
+            <div className="stats-bars">
+              {topGenres.map((g) => (
+                <div key={g.name} className="stats-bar-row">
+                  <div className="stats-bar-label">{g.name}</div>
+                  <div className="stats-bar-track">
+                    <div
+                      className="stats-bar-fill"
+                      style={{ width: `${(g.count / maxCount) * 100}%` }}
+                    />
+                  </div>
+                  <div className="stats-bar-count">{g.count}</div>
                 </div>
-                <div className="stats-bar-count">{g.count}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Genre Breakdown Table */}
-      <section className="stats-section">
-        <h2 className="stats-section-title">
-          <Star size={16} />
-          {t('stats.genreBreakdown')}
-        </h2>
-        {stats.genres.length === 0 ? (
-          <div className="stats-empty">{t('stats.noData')}</div>
-        ) : (
-          <div className="stats-genre-table">
-            <div className="stats-genre-head">
-              <span>{t('stats.colGenre')}</span>
-              <span>{t('stats.colCount')}</span>
-              <span>{t('stats.colAvgScore')}</span>
+              ))}
             </div>
-            {stats.genres.slice(0, 25).map((g) => (
-              <div key={g.name} className="stats-genre-row">
-                <span className="stats-genre-name">{g.name}</span>
-                <span data-label={t('stats.colCount')}>{g.count}</span>
-                <span data-label={t('stats.colAvgScore')}>{g.avgScore != null ? g.avgScore.toFixed(1) : '—'}</span>
+          </section>
+
+          <section className="stats-section">
+            <h2 className="stats-section-title">
+              <Star size={16} />
+              {t('stats.genreBreakdown')}
+            </h2>
+            <div className="stats-genre-table">
+              <div className="stats-genre-head">
+                <span>{t('stats.colGenre')}</span>
+                <span>{t('stats.colCount')}</span>
+                <span>{t('stats.colAvgScore')}</span>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
+              {stats.genres.slice(0, 25).map((g) => (
+                <div key={g.name} className="stats-genre-row">
+                  <span className="stats-genre-name">{g.name}</span>
+                  <span data-label={t('stats.colCount')}>{g.count}</span>
+                  <span data-label={t('stats.colAvgScore')}>{g.avgScore != null ? g.avgScore.toFixed(1) : '—'}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }

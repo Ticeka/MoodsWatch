@@ -184,8 +184,11 @@ export const PartyLeaderboard = React.memo(function PartyLeaderboard({ leaderboa
       window.clearTimeout(clearRankMotionRef.current);
     }
 
+    let frameId = null;
     if (Object.keys(nextRankMotion).length > 0) {
-      setRankMotionByToken(nextRankMotion);
+      frameId = window.requestAnimationFrame(() => {
+        setRankMotionByToken(nextRankMotion);
+      });
       clearRankMotionRef.current = window.setTimeout(() => {
         setRankMotionByToken({});
         clearRankMotionRef.current = null;
@@ -193,6 +196,9 @@ export const PartyLeaderboard = React.memo(function PartyLeaderboard({ leaderboa
     }
 
     return () => {
+      if (frameId !== null) {
+        window.cancelAnimationFrame(frameId);
+      }
       if (clearRankMotionRef.current) {
         window.clearTimeout(clearRankMotionRef.current);
         clearRankMotionRef.current = null;

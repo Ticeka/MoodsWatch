@@ -13,3 +13,4 @@ export * from './adminFetchTargetsApi';
 export * from './adminFetchAniListApi';
 export * from './adminUsersApi';
 export * from './adminDailyChallengeApi';
+export * from './adminDataAuditApi';

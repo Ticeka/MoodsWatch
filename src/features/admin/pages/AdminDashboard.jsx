@@ -9,6 +9,7 @@ import {
   Layers,
   Flag,
   CopyPlus,
+  ClipboardCheck,
   CheckCircle,
   Trophy,
   Loader2,
@@ -415,6 +416,13 @@ export function AdminDashboard() {
             <div>
               <strong>Fetch External Data</strong>
               <span>Import from AniList / MAL</span>
+            </div>
+          </Link>
+          <Link to="/admin/data-audit" className="exec-ops-link">
+            <ClipboardCheck size={16} />
+            <div>
+              <strong>ตรวจสอบข้อมูลที่ขาด (Data Audit)</strong>
+              <span>เช็กหน้าปก ตัวละคร รีวิว และดึงอัปเดต</span>
             </div>
           </Link>
           <Link to="/admin/daily" className="exec-ops-link">

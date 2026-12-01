@@ -9,13 +9,14 @@ import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import {
-  fetchPublicBattleDecks,
+  fetchPublicBattleDeckById,
   fetchBattleCommunityRollup,
   incrementRemotePublicBattleDeckPlayCount,
   persistRemoteBattleSession,
 } from '@/features/battle/api/battleRemoteApi';
 import {
   createBattleSession,
+  getStoredBattleDecks,
   saveBattleSession,
 } from '@/features/battle/lib/battleStore';
 import { getTitleArtwork } from '@/shared/lib/titleArtwork';
@@ -37,7 +38,7 @@ function formatDate(iso) {
 }
 
 /* ─── Sub-components ─── */
-function HeroBanner({ deck }) {
+function HeroBanner({ deck, pick }) {
   const previews = (deck.titles || []).slice(0, 5);
   return (
     <div className="bdd-hero">
@@ -54,14 +55,14 @@ function HeroBanner({ deck }) {
       </div>
 
       <div className="bdd-hero-info">
-        <div className="bdd-hero-kicker"><Swords size={13} /> Battle Deck</div>
-        <h1 className="bdd-hero-title">{deck.label || 'Untitled Deck'}</h1>
-        <p className="bdd-hero-author">by {deck.ownerDisplayName || 'Community'}</p>
+        <div className="bdd-hero-kicker"><Swords size={13} /> {pick('เด็คแบตเทิล', 'Battle Deck')}</div>
+        <h1 className="bdd-hero-title">{deck.label || pick('เด็คไม่มีชื่อ', 'Untitled Deck')}</h1>
+        <p className="bdd-hero-author">{pick('โดย', 'by')} {deck.ownerDisplayName || pick('ชุมชน', 'Community')}</p>
 
         <div className="bdd-hero-stats">
-          <span className="bdd-stat"><Hash size={14} />{deck.titles?.length || 0} titles</span>
-          {deck.playCount > 0 && <span className="bdd-stat"><Play size={14} />{formatCount(deck.playCount)} plays</span>}
-          <span className="bdd-stat"><Globe size={14} />Public</span>
+          <span className="bdd-stat"><Hash size={14} />{deck.titles?.length || 0} {pick('รายการ', 'titles')}</span>
+          {deck.playCount > 0 && <span className="bdd-stat"><Play size={14} />{formatCount(deck.playCount)} {pick('ครั้ง', 'plays')}</span>}
+          <span className="bdd-stat"><Globe size={14} />{pick('สาธารณะ', 'Public')}</span>
         </div>
       </div>
     </div>
@@ -80,14 +81,14 @@ function StatCard({ icon: Icon, label, value }) {
   );
 }
 
-function CommunityWinner({ rollup, deck }) {
+function CommunityWinner({ rollup, deck, pick }) {
   if (!rollup?.community_winner_title_id) return null;
   const winner = (deck.titles || []).find(t => t.id === rollup.community_winner_title_id);
   if (!winner) return null;
 
   return (
     <div className="bdd-winner">
-      <div className="bdd-winner-label"><TrendingUp size={14} /> Community Favourite</div>
+      <div className="bdd-winner-label"><TrendingUp size={14} /> {pick('ขวัญใจชุมชน', 'Community Favourite')}</div>
       <div className="bdd-winner-card">
         <img src={getTitleArtwork(winner)} alt={winner.canonical_title || ''} loading="lazy" />
         <div className="bdd-winner-info">
@@ -124,48 +125,59 @@ export function BattleDeckDetailPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showAdult } = useAgeGate();
-  const { t } = useLanguage();
+  const { pick } = useLanguage();
 
-  const [deck, setDeck] = useState(null);
-  const [rollup, setRollup] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [deckState, setDeckState] = useState({ loadedId: null, deck: null, rollup: null, error: '' });
   const [starting, setStarting] = useState(false);
-  const [error, setError] = useState('');
   const [showModeModal, setShowModeModal] = useState(false);
+
+  const loading = deckState.loadedId !== deckId;
+  const deck = loading ? null : deckState.deck;
+  const rollup = loading ? null : deckState.rollup;
+  const error = loading ? '' : deckState.error;
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
 
     async function load() {
-      // fetchPublicBattleDecks doesn't support filtering by id, load all then find
-      const all = await fetchPublicBattleDecks({ limit: 96 });
+      const remoteDeck = await fetchPublicBattleDeckById(deckId);
+      const found = remoteDeck || getStoredBattleDecks().find(d => d.id === deckId) || null;
       if (cancelled) return;
 
-      const found = all.find(d => d.id === deckId);
-      if (!found) { setError('Deck not found'); setLoading(false); return; }
-
-      setDeck(found);
-
-      // load rollup for community stats (non-blocking)
-      if (found.fingerprint) {
-        fetchBattleCommunityRollup(found.fingerprint)
-          .then(r => { if (!cancelled) setRollup(r); })
-          .catch(() => {});
+      if (!found) {
+        setDeckState({ loadedId: deckId, deck: null, rollup: null, error: pick('ไม่พบเด็คที่ต้องการ', 'Deck not found') });
+        return;
       }
 
-      setLoading(false);
+      setDeckState({ loadedId: deckId, deck: found, rollup: null, error: '' });
+
+      if (found.fingerprint) {
+        fetchBattleCommunityRollup(found.fingerprint)
+          .then(r => {
+            if (!cancelled && r) {
+              setDeckState(prev => (prev.loadedId === deckId ? { ...prev, rollup: r } : prev));
+            }
+          })
+          .catch(() => {});
+      }
     }
 
     load().catch(err => {
-      if (!cancelled) { setError(err?.message || 'Failed to load deck'); setLoading(false); }
+      if (!cancelled) {
+        setDeckState({
+          loadedId: deckId,
+          deck: null,
+          rollup: null,
+          error: err?.message || pick('โหลดเด็คไม่สำเร็จ', 'Failed to load deck'),
+        });
+      }
     });
     return () => { cancelled = true; };
-  }, [deckId]);
+  }, [deckId, pick]);
 
   const handleOpenModal = () => {
     if (!deck || (deck.titles?.length || 0) < 8) {
-      toast.error('Need at least 8 titles to start a battle.');
+      toast.error(pick('ต้องมีอย่างน้อย 8 เรื่องจึงจะเริ่มแบตเทิลได้', 'Need at least 8 titles to start a battle.'));
       return;
     }
     setShowModeModal(true);
@@ -188,12 +200,12 @@ export function BattleDeckDetailPage() {
             skipEmptyVotePrune: true,
           }));
         } catch {
-          toast.error('Saved locally — cloud sync failed.');
+          toast.error(pick('บันทึกในเครื่องแล้ว — ซิงก์คลาวด์ไม่สำเร็จ', 'Saved locally — cloud sync failed.'));
         }
       }
       navigate(`/battle/${session.id}`);
     } catch (err) {
-      toast.error(err?.message || 'Failed to start battle.');
+      toast.error(err?.message || pick('เริ่มแบตเทิลไม่สำเร็จ', 'Failed to start battle.'));
       setStarting(false);
     }
   };
@@ -204,7 +216,7 @@ export function BattleDeckDetailPage() {
       <div className="bdd-page">
         <div className="bdd-loading">
           <Loader2 size={28} className="animate-spin" />
-          <p>Loading deck…</p>
+          <p>{pick('กำลังโหลดเด็ค…', 'Loading deck…')}</p>
         </div>
       </div>
     );
@@ -216,9 +228,9 @@ export function BattleDeckDetailPage() {
       <div className="bdd-page">
         <div className="bdd-error">
           <AlertCircle size={28} />
-          <p>{error || 'Deck not found'}</p>
+          <p>{error || pick('ไม่พบเด็คที่ต้องการ', 'Deck not found')}</p>
           <button className="bdd-btn bdd-btn--ghost" onClick={() => navigate('/battle/browse')}>
-            Back to Browse
+            {pick('กลับไปหน้าค้นหาเด็ค', 'Back to Browse')}
           </button>
         </div>
       </div>
@@ -234,13 +246,13 @@ export function BattleDeckDetailPage() {
       {/* Back */}
       <div className="bdd-topbar container">
         <button className="bdd-back" onClick={() => navigate(-1)}>
-          <ArrowLeft size={16} /> Back
+          <ArrowLeft size={16} /> {pick('ย้อนกลับ', 'Back')}
         </button>
       </div>
 
       {/* Hero */}
       <div className="container">
-        <HeroBanner deck={deck} />
+        <HeroBanner deck={deck} pick={pick} />
       </div>
 
       {/* Mode Modal */}
@@ -249,10 +261,10 @@ export function BattleDeckDetailPage() {
         onClose={() => setShowModeModal(false)}
         onSolo={handleStart}
         onMulti={() => { setShowModeModal(false); navigate('/party'); }}
-        title={deck.label || 'Battle Deck'}
+        title={deck.label || pick('เด็คแบตเทิล', 'Battle Deck')}
         cover={getTitleArtwork(deck.titles?.[0])}
-        multiLabel="Play with Friends"
-        multiHint="Create a party room and battle together"
+        multiLabel={pick('เล่นกับเพื่อน', 'Play with Friends')}
+        multiHint={pick('สร้างห้องปาร์ตี้แล้วมาโหวตพร้อมกัน', 'Create a party room and battle together')}
       />
 
       {/* CTA */}
@@ -263,42 +275,42 @@ export function BattleDeckDetailPage() {
           disabled={starting || (deck.titles?.length || 0) < 8}
         >
           {starting
-            ? <><Loader2 size={16} className="animate-spin" /> Starting…</>
-            : <><Play size={16} /> Start Battle</>
+            ? <><Loader2 size={16} className="animate-spin" /> {pick('กำลังเริ่ม…', 'Starting…')}</>
+            : <><Play size={16} /> {pick('เริ่มแบตเทิล', 'Start Battle')}</>
           }
         </button>
         <button className="bdd-btn bdd-btn--ghost" onClick={() => navigate('/battle/build')}>
-          <Swords size={16} /> Build Your Own
+          <Swords size={16} /> {pick('สร้างเด็คของคุณเอง', 'Build Your Own')}
         </button>
       </div>
 
       {/* Stats row */}
       <div className="container bdd-stats-row">
-        <StatCard icon={Hash} label="Titles" value={deck.titles?.length || 0} />
-        <StatCard icon={Play} label="Plays" value={formatCount(deck.playCount)} />
-        {totalVotes > 0 && <StatCard icon={BarChart3} label="Total Votes" value={formatCount(totalVotes)} />}
-        {completedSessions > 0 && <StatCard icon={Users} label="Completed" value={formatCount(completedSessions)} />}
+        <StatCard icon={Hash} label={pick('รายการ', 'Titles')} value={deck.titles?.length || 0} />
+        <StatCard icon={Play} label={pick('เล่นแล้ว', 'Plays')} value={formatCount(deck.playCount)} />
+        {totalVotes > 0 && <StatCard icon={BarChart3} label={pick('คะแนนโหวตรวม', 'Total Votes')} value={formatCount(totalVotes)} />}
+        {completedSessions > 0 && <StatCard icon={Users} label={pick('เล่นจบแล้ว', 'Completed')} value={formatCount(completedSessions)} />}
       </div>
 
       {/* Community winner */}
       {rollup && (
         <div className="container">
-          <CommunityWinner rollup={rollup} deck={deck} />
+          <CommunityWinner rollup={rollup} deck={deck} pick={pick} />
         </div>
       )}
 
       {/* Title grid */}
       <div className="container bdd-section">
         <div className="bdd-section-head">
-          <h2>All Titles <span className="bdd-count">{deck.titles?.length || 0}</span></h2>
+          <h2>{pick('รายการทั้งหมด', 'All Titles')} <span className="bdd-count">{deck.titles?.length || 0}</span></h2>
         </div>
         <TitleGrid titles={deck.titles || []} />
       </div>
 
       {/* Meta footer */}
       <div className="container bdd-meta-footer">
-        <span>Created {formatDate(deck.createdAt)}</span>
-        {deck.updatedAt !== deck.createdAt && <span>· Updated {formatDate(deck.updatedAt)}</span>}
+        <span>{pick('สร้างเมื่อ', 'Created')} {formatDate(deck.createdAt)}</span>
+        {deck.updatedAt !== deck.createdAt && <span>· {pick('อัปเดต', 'Updated')} {formatDate(deck.updatedAt)}</span>}
         {deck.ownerUsername && <span>· @{deck.ownerUsername}</span>}
       </div>
 

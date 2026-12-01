@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Heart, Layers, Pencil, Play, Sparkles, Star, Users } from 'lucide-react';
 import { getTemplateCoverUrl } from '@/features/party/lib/partyTemplateUtils';
 import './PartyTemplates.css';
 
 export function PartyTemplateCard({ template, onClick, onEdit, canEdit = false, pick }) {
-  const [coverShape, setCoverShape] = useState('unknown');
+  const [coverShapeState, setCoverShapeState] = useState({ url: '', shape: 'unknown' });
   const {
     name,
     description,
@@ -22,17 +22,8 @@ export function PartyTemplateCard({ template, onClick, onEdit, canEdit = false, 
   const isBattleDeck = contentType === 'battle-deck';
   const isTierlist = contentType === 'tierlist';
   const resolvedCoverUrl = isTitleGuess || isBattleDeck || isTierlist ? coverUrl : getTemplateCoverUrl(coverUrl);
+  const coverShape = coverShapeState.url === resolvedCoverUrl ? coverShapeState.shape : 'unknown';
   const coverShapeClass = coverShape === 'portrait' ? 'is-portrait-cover' : '';
-  const imgRef = useRef(null);
-
-  useEffect(() => {
-    const img = imgRef.current;
-    if (img && img.complete && img.naturalWidth > 0) {
-      setCoverShape(img.naturalHeight > img.naturalWidth * 1.12 ? 'portrait' : 'landscape');
-    } else {
-      setCoverShape('unknown');
-    }
-  }, [resolvedCoverUrl]);
 
   const playableLabel = isTierlist
     ? pick('เล่นใน: Tierlist Vote', 'Play in: Tierlist Vote')
@@ -70,7 +61,14 @@ export function PartyTemplateCard({ template, onClick, onEdit, canEdit = false, 
               />
               <div className="party-template-card-cover-poster">
                 <img
-                  ref={imgRef}
+                  ref={(img) => {
+                    if (img && img.complete && img.naturalWidth > 0 && coverShapeState.url !== resolvedCoverUrl) {
+                      setCoverShapeState({
+                        url: resolvedCoverUrl,
+                        shape: img.naturalHeight > img.naturalWidth * 1.12 ? 'portrait' : 'landscape',
+                      });
+                    }
+                  }}
                   className="party-template-card-cover-image"
                   src={resolvedCoverUrl}
                   alt=""
@@ -78,7 +76,10 @@ export function PartyTemplateCard({ template, onClick, onEdit, canEdit = false, 
                   decoding="async"
                   onLoad={(event) => {
                     const { naturalWidth, naturalHeight } = event.currentTarget;
-                    setCoverShape(naturalHeight > naturalWidth * 1.12 ? 'portrait' : 'landscape');
+                    setCoverShapeState({
+                      url: resolvedCoverUrl,
+                      shape: naturalHeight > naturalWidth * 1.12 ? 'portrait' : 'landscape',
+                    });
                   }}
                 />
               </div>

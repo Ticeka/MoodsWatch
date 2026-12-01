@@ -411,16 +411,25 @@ async function fetchRowsForListIds(listIds = []) {
     return [];
   }
 
-  const { data, error } = await supabase
-    .from('tierlist_list_rows')
-    .select(REMOTE_LIST_ROWS_SELECT)
-    .in('list_id', normalizedIds);
+  const allRows = [];
+  const chunkSize = 50;
+  for (let index = 0; index < normalizedIds.length; index += chunkSize) {
+    const chunk = normalizedIds.slice(index, index + chunkSize);
+    const { data, error } = await supabase
+      .from('tierlist_list_rows')
+      .select(REMOTE_LIST_ROWS_SELECT)
+      .in('list_id', chunk);
 
-  if (error) {
-    throw error;
+    if (error) {
+      throw error;
+    }
+
+    if (data?.length) {
+      allRows.push(...data);
+    }
   }
 
-  return data || [];
+  return allRows;
 }
 
 function buildPartialTierLibrary({ template = null, currentList = null, relatedPublicLists = [] } = {}) {
@@ -515,7 +524,8 @@ export async function loadTierTemplateDetail(templateId, options = {}) {
         .eq('template_id', normalizedTemplateId)
         .eq('is_public', true)
         .order('updated_at', { ascending: false })
-        .order('play_count', { ascending: false });
+        .order('play_count', { ascending: false })
+        .limit(24);
 
       relatedListsQuery = applyAdultContentQueryFilter(relatedListsQuery, showAdult);
 
@@ -690,7 +700,8 @@ export async function loadTierListDetail(listId, options = {}) {
           .eq('is_public', true)
           .neq('id', normalizedListId)
           .order('updated_at', { ascending: false })
-          .order('play_count', { ascending: false });
+          .order('play_count', { ascending: false })
+          .limit(24);
 
         relatedListsQuery = applyAdultContentQueryFilter(relatedListsQuery, showAdult);
 

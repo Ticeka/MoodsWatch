@@ -47,11 +47,12 @@ import {
   enrichPublicDeckOwners,
   renderBattleDeckOwnerSubtitle,
 } from '@/features/battle/lib/battleOwnerPresentation';
+import { toLocalIsoDate } from '@/shared/lib/localDate';
 import '../styles/Battle.css';
 
 const RECENT_BATTLE_SESSION_LIMIT = 4;
 const PUBLIC_DECK_PAGE_SIZE = 8; // keep community stages to a manageable multi-row page
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = toLocalIsoDate();
 
 function mergeRecentBattleSessions(localSessions = [], remoteSessions = []) {
   return dedupeBattleSessionsByRecency([...localSessions, ...remoteSessions])

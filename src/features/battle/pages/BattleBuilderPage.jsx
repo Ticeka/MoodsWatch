@@ -121,14 +121,6 @@ function getBattleSongRoleLabel(title) {
   return title?.theme_label || title?.role || '';
 }
 
-function hasBattleMedia(title) {
-  if (isCustomImageEntity(title)) return Boolean(title?.cover);
-  if (isTextEntity(title)) return Boolean(title?.cover);
-  if (isCustomVideoEntity(title)) return Boolean(normalizeTrailer(title || {})?.watchUrl || title?.trailer_url);
-  if (isThemeSongEntity(title)) return Boolean(title?.video_url);
-  return Boolean(normalizeTrailer(title || {}));
-}
-
 function getBattleTrailerBadge(title, t) {
   const trailer = normalizeTrailer(title || {});
   if (!trailer) return { tone: 'missing', label: t('battle.trailerNone') };
@@ -172,29 +164,6 @@ function getBattleEntryBadges(title, t, options = {}) {
   }
   const trailerBadge = getBattleTrailerBadge(title, t);
   return trailerBadge ? [trailerBadge] : [];
-}
-
-function countBattleReadyMedia(titles = []) {
-  return (titles || []).filter((title) => hasBattleMedia(title)).length;
-}
-
-function getActiveBattleFilterSummary(filters, t) {
-  const items = [];
-  if (filters.entityType === CUSTOM_IMAGE_ENTITY_TYPE) items.push('Custom images');
-  if (filters.entityType === CUSTOM_VIDEO_ENTITY_TYPE) items.push('Custom videos');
-  if (filters.entityType === TEXT_ENTITY_TYPE) items.push('Text cards');
-  if (filters.type && filters.type !== 'all') items.push(filters.type[0].toUpperCase() + filters.type.slice(1));
-  if (filters.tag) items.push(`#${filters.tag}`);
-  if (filters.mood) items.push(filters.mood);
-  if (filters.query) items.push(`"${filters.query}"`);
-  if (filters.trailerState === 'has') items.push(t('battle.trailerHas'));
-  else if (filters.trailerState === 'none') items.push(t('battle.trailerNone'));
-  if (filters.trailerProvider && filters.trailerProvider !== 'all') {
-    items.push(t('battle.trailerProviderBadge', {
-      provider: formatTrailerProviderLabel(filters.trailerProvider, t),
-    }));
-  }
-  return items;
 }
 
 function normalizeBattleText(value) {
@@ -855,13 +824,8 @@ export function BattleBuilderPage() {
     [deckSlots]
   );
   const filledSlotCount = battleDeck.titles.length;
-  const filteredReadyMediaCount = useMemo(() => countBattleReadyMedia(filteredCatalogTitles), [filteredCatalogTitles]);
-  const deckReadyMediaCount = useMemo(() => countBattleReadyMedia(battleDeck.titles), [battleDeck.titles]);
-  const activeFilterSummary = useMemo(() => getActiveBattleFilterSummary(filters, t), [filters, t]);
   const catalogError = error || (isSongEntity ? songCatalogError : '');
   const isCatalogBusy = isLoading || isCatalogLoading;
-  const mediaResultsLabel = isSongEntity ? t('battle.songsWithPreview') : t('battle.trailersInResults');
-  const mediaDeckLabel = isSongEntity ? t('battle.songsWithPreviewInDeck') : t('battle.trailersInDeck');
   const firstEmptySlotIndex = useMemo(() => deckSlots.findIndex((title) => !title), [deckSlots]);
   const titleById = useMemo(
     () => new Map(previewCatalogTitles.map((title) => [String(title.id), title])),

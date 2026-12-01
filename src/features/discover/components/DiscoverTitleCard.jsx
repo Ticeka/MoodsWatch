@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Sparkles, Star, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, ImageOff, Sparkles, Star, TrendingUp } from 'lucide-react';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { getTitleFormatBadge, getTitleTypeMeta } from '@/shared/lib/titleType';
 import { SearchMatchReasons } from '@/features/discover/components/SearchMatchReasons';
@@ -31,6 +31,8 @@ export function DiscoverTitleCard({ title, query = '', onOpen = null }) {
   const supportingTitle = (language === 'th' ? title.title_en : title.title_th) || title.title_native || '';
   const shortSynopsis = String(title.synopsis || '').trim();
   const coverAlt = title.title_en || title.title_th || title.title_native || displayTitle;
+  const [failedCoverUrl, setFailedCoverUrl] = useState(null);
+  const isCoverMissing = !title.cover || failedCoverUrl === title.cover;
   const typeMeta = getTitleTypeMeta(title.type, language);
   const formatBadge = getTitleFormatBadge(title);
   const popularity = formatCompactNumber(title.popularity, locale);
@@ -47,13 +49,21 @@ export function DiscoverTitleCard({ title, query = '', onOpen = null }) {
   return (
     <Link to={`/title/${title.slug}`} className="discover-title-card" onClick={onOpen}>
       <div className="discover-title-poster-wrap">
-        <img
-          src={title.cover}
-          alt={coverAlt}
-          className="discover-title-poster"
-          loading="lazy"
-          decoding="async"
-        />
+        {!isCoverMissing ? (
+          <img
+            src={title.cover}
+            alt={coverAlt}
+            className="discover-title-poster"
+            loading="lazy"
+            decoding="async"
+            onError={() => setFailedCoverUrl(title.cover)}
+          />
+        ) : (
+          <div className="discover-title-poster discover-title-poster-fallback" role="img" aria-label={coverAlt}>
+            <ImageOff size={26} aria-hidden="true" />
+            <span>{displayTitle}</span>
+          </div>
+        )}
         <div className="discover-title-poster-overlay" />
         <div className="discover-title-poster-top">
           <span className="discover-title-chip discover-title-chip-type">{typeMeta.displayLabel}</span>

@@ -16,7 +16,7 @@ import '../styles/HomeV2Mockup.css';
 export function HomeV2Mockup() {
   return (
     <div className="hv2-root">
-      <main className="hv2-container">
+      <div className="hv2-container">
         <HeroBanner />
         <MoodQuickChips />
         <FeaturePillars />
@@ -27,7 +27,7 @@ export function HomeV2Mockup() {
         <BattleSection />
         <TierlistSection />
         <CommunityCta />
-      </main>
+      </div>
     </div>
   );
 }

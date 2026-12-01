@@ -27,9 +27,9 @@
   min-height: 40px;
   padding: 0.65rem 1rem;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: var(--text-primary, #fff);
+  background: rgba(20, 14, 13, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff8f5;
   font-size: 0.82rem;
   font-weight: 700;
   box-shadow: 0 16px 30px rgba(0, 0, 0, 0.22);
@@ -40,20 +40,20 @@
   align-items: center;
   gap: 0.45rem;
   padding: 0.7rem 1rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid var(--border-default);
   flex-wrap: wrap;
 }
 
 .theme-song-modal-primary {
   font-size: 0.82rem;
   font-weight: 700;
-  color: var(--text-primary, #fff);
+  color: var(--text-primary);
   margin-right: auto;
 }
 
 .theme-song-modal-secondary {
   font-size: 0.76rem;
-  color: var(--text-secondary, #aaa);
+  color: var(--text-secondary);
 }
 
 @media (max-width: 600px) {

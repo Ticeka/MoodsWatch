@@ -126,10 +126,6 @@ export function Feed() {
     error: activityError,
   } = useSocialActivityFeed(user?.id);
 
-  const rawPosts = postsData?.feed ?? [];
-  const postTitleMap = postsData?.titleMap ?? new Map();
-  const rawItems = activityData?.feed ?? [];
-  const titleMap = activityData?.titleMap ?? new Map();
   const error = activityError ? t('social.feedLoadFailed') : '';
 
   const applyAdultFilter = useCallback((feed, map) => {
@@ -142,13 +138,15 @@ export function Feed() {
     });
   }, [showAdult]);
 
-  const posts = useMemo(() => applyAdultFilter(rawPosts, postTitleMap), [applyAdultFilter, rawPosts, postTitleMap]);
-  const items = useMemo(() => applyAdultFilter(rawItems, titleMap), [applyAdultFilter, rawItems, titleMap]);
+  const postTitleMap = useMemo(() => postsData?.titleMap ?? new Map(), [postsData]);
+  const titleMap = useMemo(() => activityData?.titleMap ?? new Map(), [activityData]);
+  const posts = useMemo(() => applyAdultFilter(postsData?.feed ?? [], postTitleMap), [applyAdultFilter, postsData, postTitleMap]);
+  const items = useMemo(() => applyAdultFilter(activityData?.feed ?? [], titleMap), [activityData, applyAdultFilter, titleMap]);
 
   const loadPosts = useCallback(() => refetchPosts(), [refetchPosts]);
 
   useEffect(() => {
-    if (!focusPostId || postsLoading) return;
+    if (!focusPostId || postsLoading) return undefined;
 
     const inFeed = posts.some((p) => String(p.id) === String(focusPostId));
     if (!inFeed) {
@@ -163,18 +161,22 @@ export function Feed() {
             });
           }
         });
-      return;
+      return undefined;
     }
 
     const section = postsSectionRef.current;
-    if (!section) return;
+    if (!section) return undefined;
     const target = section.querySelector(`[data-post-id="${focusPostId}"]`);
-    if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setHighlightedPostId(String(focusPostId));
-      setTimeout(() => setHighlightedPostId(null), 2200);
-    }
-  }, [focusPostId, postsLoading, posts]);
+    if (!target) return undefined;
+
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const startTimer = window.setTimeout(() => setHighlightedPostId(String(focusPostId)), 0);
+    const clearTimer = window.setTimeout(() => setHighlightedPostId(null), 2200);
+    return () => {
+      window.clearTimeout(startTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [focusPostId, posts, postsLoading, queryClient, user?.id]);
 
   function handlePostDeleted(id) {
     queryClient.setQueryData(['social-posts-feed', user?.id], (prev) => {

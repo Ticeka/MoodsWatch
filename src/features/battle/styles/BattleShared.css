@@ -82,7 +82,7 @@
   gap: 0.45rem;
 }
 
-.glass-heavy {
+.battle-page .glass-heavy {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--paper-tint) 96%, transparent), color-mix(in srgb, var(--bg-elevated) 98%, transparent));
   border: 1px solid color-mix(in srgb, var(--ink-900) 8%, transparent);
@@ -272,7 +272,7 @@
     var(--bg-primary);
 }
 
-[data-theme="dark"] .glass-heavy,
+[data-theme="dark"] .battle-page .glass-heavy,
 [data-theme="dark"] .battle-recent-card,
 [data-theme="dark"] .battle-preset-card,
 [data-theme="dark"] .battle-deck-card {
@@ -680,12 +680,12 @@
 .battle-deck-card-compact .battle-preset-head strong {
   font-size: 1.05rem;
   font-weight: 800;
-  color: #fff;
+  color: var(--text-primary);
 }
 
 .battle-deck-card-compact p {
   font-size: 0.85rem;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--text-secondary);
 }
 
 .battle-deck-card-compact .battle-deck-card-actions .btn {
@@ -712,8 +712,8 @@
   max-width: calc(100% - 2.2rem);
   font-size: 0.68rem;
   font-weight: 700;
-  color: #fcd34d;
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  color: var(--text-warning);
+  background: color-mix(in srgb, var(--accent-500) 14%, transparent);
   border: none;
   border-radius: 999px;
   padding: 0.24rem 0.5rem;

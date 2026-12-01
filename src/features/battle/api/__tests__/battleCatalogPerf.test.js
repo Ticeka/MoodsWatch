@@ -12,8 +12,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   attachDefaultRecorder,
-  countOps,
-  findOp,
   resetMockState,
   setRpcHandler,
   setTableHandler,

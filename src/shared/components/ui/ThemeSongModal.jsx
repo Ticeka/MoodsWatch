@@ -104,7 +104,13 @@ export function ThemeSongModal({ song, onClose }) {
 
   return createPortal(
     <div className="trailer-modal-backdrop theme-song-modal-backdrop" onClick={onClose}>
-      <div className="trailer-modal theme-song-modal" onClick={(event) => event.stopPropagation()}>
+      <div
+        className="trailer-modal theme-song-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={modalTitle}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="trailer-modal-header">
           <span className="trailer-modal-title">{modalTitle}</span>
           <div className="trailer-modal-controls">

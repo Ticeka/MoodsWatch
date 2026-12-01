@@ -22,8 +22,8 @@
   gap: 0.25rem;
   padding: 0.22rem 0.6rem;
   border-radius: 999px;
-  background: var(--accent, #6c5ce7);
-  color: #fff;
+  background: var(--primary-action);
+  color: var(--primary-action-text);
   font-size: 0.75rem;
   font-weight: 700;
   white-space: nowrap;
@@ -107,7 +107,7 @@
   font-size: 1.05rem;
   line-height: 1.3;
   word-break: break-word;
-  color: #f5f7fb;
+  color: var(--text-primary);
 }
 
 .party-tierlist-stage-copy span,
@@ -134,8 +134,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--surface-3, #252540);
-  color: var(--text-primary, #fff);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
   font-size: 2rem;
   font-weight: 800;
 }
@@ -173,19 +173,19 @@
   gap: 0.35rem;
   min-height: 38px;
   padding: 0.45rem 0.8rem;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
   font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
 }
 
 .party-tierlist-audio-btn.is-on {
-  border-color: rgba(255, 143, 163, 0.34);
-  background: rgba(255, 143, 163, 0.14);
-  color: #ffe7ed;
+  border-color: rgba(236, 72, 153, 0.36);
+  background: rgba(236, 72, 153, 0.14);
+  color: var(--text-accent);
 }
 
 .party-tierlist-video-shell,
@@ -445,10 +445,10 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  border-radius: 8px;
+  border-radius: 12px;
   overflow: hidden;
-  border: 1px solid rgba(132, 145, 163, 0.18);
-  background: #161b22;
+  border: 1px solid rgba(255, 230, 215, 0.12);
+  background: #1c1614;
 }
 
 .party-tierlist-player-hero.is-reveal-phase {
@@ -710,11 +710,11 @@
   position: relative;
   width: min(100%, 34rem);
   padding: 1.1rem;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
+  border: 1px solid rgba(255, 230, 215, 0.14);
+  border-radius: 16px;
   background:
-    radial-gradient(circle at top, rgba(108, 92, 231, 0.18), transparent 42%),
-    rgba(15, 16, 32, 0.96);
+    radial-gradient(circle at top, rgba(236, 72, 153, 0.16), transparent 42%),
+    rgba(28, 22, 20, 0.98);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.38);
 }
 
@@ -938,9 +938,9 @@
   min-height: 40px;
   padding: 0.45rem 0.8rem;
   border-radius: 8px;
-  border: 1px solid var(--border, #3b3b58);
-  background: var(--surface-3, #252540);
-  color: var(--text-secondary, #d7d7eb);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;

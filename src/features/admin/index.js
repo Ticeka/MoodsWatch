@@ -3,6 +3,7 @@ export { AdminCollections } from './pages/AdminCollections';
 export { AdminContentReports } from './pages/AdminContentReports';
 export { AdminDailyChallenge } from './pages/AdminDailyChallenge';
 export { AdminDashboard } from './pages/AdminDashboard';
+export { AdminDataAudit } from './pages/AdminDataAudit';
 export { AdminDuplicates } from './pages/AdminDuplicates';
 export { AdminFetch } from './pages/AdminFetch';
 export { AdminGuide } from './pages/AdminGuide';

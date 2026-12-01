@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, RefreshCw } from 'lucide-react';
+import { Check, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { TitleCard } from '@/shared/components/ui/Card';
 import { SkeletonGrid } from '@/shared/components/ui/SkeletonGrid';
@@ -51,17 +51,19 @@ export function HomeResultsSection({
     <section id="results-section" ref={sectionRef} className="section results-section" aria-labelledby="home-results-title" tabIndex={-1}>
       <div className="container">
         <div className="results-header">
-          <div>
-            <h2 id="home-results-title" className="section-heading">{t('home.recommendationsForYou')}</h2>
+          <div className="results-header-copy">
+            <div className="results-heading-row">
+              <h2 id="home-results-title" className="section-heading">{t('home.recommendationsForYou')}</h2>
+              {message && <p className="results-visible-count" role="status">{message}</p>}
+            </div>
             {filters.length > 0 && (
               <div className="results-applied-filters">
-                <span>{t('home.appliedFilters')}</span>
+                <span className="results-applied-label">{t('home.appliedFilters')}</span>
                 {filters.map((label) => (
-                  <span key={label} className="results-applied-filter"><Check size={13} aria-hidden="true" />{label}</span>
+                  <span key={label} className="results-applied-filter"><Check size={12} aria-hidden="true" />{label}</span>
                 ))}
               </div>
             )}
-            <p className="results-visible-count" role="status">{message}</p>
           </div>
           {hasResults && (
             <div className="results-toolbar-actions" role="group" aria-label={t('home.resultsToolbarAria')}>
@@ -75,8 +77,10 @@ export function HomeResultsSection({
                   <option key={option.id} value={option.id}>{t(option.labelKey)}</option>
                 ))}
               </SortSelect>
-              <Button variant="ghost" size="sm" onClick={onEditFilters}>{t('home.editFilters')}</Button>
-              <Button variant="ghost" size="sm" onClick={onRefresh} icon={<RefreshCw size={16} />}>
+              <Button variant="ghost" size="sm" onClick={onEditFilters} icon={<SlidersHorizontal size={14} />}>
+                {t('home.editFilters')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={onRefresh} icon={<RefreshCw size={14} />}>
                 {t('common.refresh')}
               </Button>
             </div>

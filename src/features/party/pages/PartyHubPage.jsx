@@ -424,8 +424,8 @@ export function PartyHubPage() {
         <header className="ppx-hero">
           <div className="ppx-hero-copy">
             <h1 className="ppx-title">
-              {pick('ห้องปาร์ตี้', 'Party')}
-              <span> {pick('ของคุณ', 'rooms')}</span>
+              {pick('ห้องปาร์ตี้', 'Party')}{' '}
+              <span>{pick('ของคุณ', 'rooms')}</span>
             </h1>
             <p className="ppx-sub">
               {pick('สร้างห้อง ชวนเพื่อน แล้วเลือกชุดเกมจากคลังของ MoodToon เพื่อเริ่มเล่นได้ทันที', 'Create a room, invite friends, and choose a MoodToon game set to start playing right away.')}
@@ -505,15 +505,17 @@ export function PartyHubPage() {
           </span>
         </form>
 
-        <FeaturedRoom
-          room={featuredRoom}
-          loading={roomsLoading}
-          error={roomsError}
-          pick={pick}
-          onCopy={handleCopyCode}
-          onJoin={handleJoinRoom}
-          busy={busyRoomId}
-        />
+        {(roomsLoading || Boolean(roomsError) || Boolean(featuredRoom)) && (
+          <FeaturedRoom
+            room={featuredRoom}
+            loading={roomsLoading}
+            error={roomsError}
+            pick={pick}
+            onCopy={handleCopyCode}
+            onJoin={handleJoinRoom}
+            busy={busyRoomId}
+          />
+        )}
 
         <section className="ppx-directory" aria-labelledby="party-open-heading">
           <div className="ppx-section-head">

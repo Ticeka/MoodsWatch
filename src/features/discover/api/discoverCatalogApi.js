@@ -353,17 +353,33 @@ export async function fetchDiscoverSimilarCandidates(baseTitleId, { genres = [],
       : { data: [] },
   ]);
 
-  const idSet = new Set([
-    ...(genreRows.data || []).map((r) => r.canonical_title_id),
-    ...(tagRows.data || []).map((r) => r.canonical_title_id),
-    ...(moodRows.data || []).map((r) => r.canonical_title_id),
-  ]);
+  const overlapScores = new Map();
+  const addOverlap = (rows, weight) => {
+    for (const row of rows || []) {
+      const id = Number(row?.canonical_title_id);
+      if (!id) continue;
+      overlapScores.set(id, (overlapScores.get(id) || 0) + weight);
+    }
+  };
 
-  const candidateIds = [...idSet].slice(0, maxCandidates);
+  addOverlap(moodRows.data, 3);
+  addOverlap(genreRows.data, 2);
+  addOverlap(tagRows.data, 1);
+
+  const candidateIds = [...overlapScores.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, Math.max(maxCandidates * 2, maxCandidates))
+    .map(([id]) => id);
+
   if (candidateIds.length === 0) return [];
 
-  return fetchDiscoverTitlesByIds(candidateIds, {
+  const fetched = await fetchDiscoverTitlesByIds(candidateIds, {
     select: CANONICAL_TITLE_BROWSE_SELECT,
-    showAdult: showAdult ? true : false,
+    showAdult: Boolean(showAdult),
   });
+
+  const orderMap = new Map(candidateIds.map((id, idx) => [id, idx]));
+  return fetched
+    .sort((a, b) => (orderMap.get(Number(a.id)) ?? 999999) - (orderMap.get(Number(b.id)) ?? 999999))
+    .slice(0, maxCandidates);
 }

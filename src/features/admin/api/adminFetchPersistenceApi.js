@@ -379,7 +379,21 @@ export async function upsertCharStaff(titleId, media, options = {}) {
       continue;
     }
 
-    const { error } = await supabase.from('title_characters').insert(character);
+    const { error } = await supabase.from('title_characters').insert({
+      canonical_title_id: character.canonical_title_id,
+      anilist_id: character.anilist_id ?? null,
+      name_full: character.name_full ?? null,
+      name_native: character.name_native ?? null,
+      image_url: character.image_url ?? null,
+      role: character.role ?? null,
+      presentation_gender: character.presentation_gender ?? 'unknown',
+      lead_type: character.lead_type ?? 'unknown',
+      is_primary_protagonist: Boolean(character.is_primary_protagonist),
+      is_primary_heroine: Boolean(character.is_primary_heroine),
+      voice_actor_name: character.voice_actor_name ?? null,
+      voice_actor_image: character.voice_actor_image ?? null,
+      sort_order: character.sort_order ?? 0,
+    });
     if (error) throw error;
   }
 
@@ -457,7 +471,19 @@ export async function upsertPornhwaDbCharacters(titleId, characters) {
       continue;
     }
 
-    const { error } = await supabase.from('title_characters').insert(row);
+    const { error } = await supabase.from('title_characters').insert({
+      canonical_title_id: row.canonical_title_id,
+      anilist_id: row.anilist_id ?? null,
+      name_full: row.name_full ?? null,
+      name_native: row.name_native ?? null,
+      image_url: row.image_url ?? null,
+      role: row.role ?? null,
+      presentation_gender: row.presentation_gender ?? 'unknown',
+      lead_type: row.lead_type ?? 'unknown',
+      is_primary_protagonist: Boolean(row.is_primary_protagonist),
+      is_primary_heroine: Boolean(row.is_primary_heroine),
+      sort_order: row.sort_order ?? 0,
+    });
     if (error) throw error;
   }
 

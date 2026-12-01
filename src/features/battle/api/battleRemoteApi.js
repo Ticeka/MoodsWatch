@@ -202,6 +202,7 @@ function mapRowToSession(row) {
     remoteDeckKey: row.deck_key,
     deckFingerprint: row.deck_fingerprint || buildDeckFingerprintFallback(row),
     deckLabel: row.deck_label,
+    dailyChallengeDate: snapshot?.dailyChallengeDate || null,
     filters: row.filters || {},
     titles: Array.isArray(row.titles_snapshot) ? row.titles_snapshot : [],
     titleIds: Array.isArray(row.title_ids) ? row.title_ids : [],
@@ -241,6 +242,7 @@ function buildSessionPayload(userId, session) {
     ...(session.snapshot || {}),
     battleState: session.fastState || null,
     baseDeckKey: baseDeckKey || null,
+    dailyChallengeDate: session.dailyChallengeDate || session?.snapshot?.dailyChallengeDate || null,
   };
   const remoteDeckKey = String(session?.remoteDeckKey || buildRemoteBattleSessionDeckKey(session)).trim();
 
@@ -557,6 +559,37 @@ export async function fetchBattleCommunityRollup(deckFingerprint) {
   }
 
   return data || null;
+}
+
+export async function fetchPublicBattleDeckById(deckId) {
+  if (!supabase || !deckId) {
+    return null;
+  }
+
+  const { data, error } = await supabase
+    .from('battle_public_decks')
+    .select(BATTLE_PUBLIC_DECK_SELECT)
+    .eq('id', deckId)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingRelation(error, 'battle_public_decks')) {
+      return null;
+    }
+    const missingColumn = getMissingColumn(error, 'battle_public_decks');
+    if (missingColumn === 'owner_username' || missingColumn === 'play_count') {
+      const { data: fallbackData, error: fallbackError } = await supabase
+        .from('battle_public_decks')
+        .select(BATTLE_PUBLIC_DECK_LEGACY_SELECT)
+        .eq('id', deckId)
+        .maybeSingle();
+      if (fallbackError) throw fallbackError;
+      return fallbackData ? mapRowToPublicDeck(fallbackData) : null;
+    }
+    throw error;
+  }
+
+  return data ? mapRowToPublicDeck(data) : null;
 }
 
 export async function fetchPublicBattleDecks({ limit = 24, offset = 0 } = {}) {

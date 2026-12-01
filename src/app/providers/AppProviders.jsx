@@ -6,6 +6,7 @@ import { AgeGateProvider } from '@/shared/contexts/AgeGateContext';
 import { LanguageProvider } from '@/shared/contexts/LanguageContext';
 import { ThemeProvider } from '@/shared/contexts/ThemeContext';
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Mail, Lock, UserRound, Sparkles, ArrowLeft, ShieldCheck } from 'lucide-react';
-import { BRAND_WORDMARK_ACCENT, BRAND_WORDMARK_LEAD } from '@/shared/config/brand';
+import { Mail, Lock, UserRound, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import lightThemeBg from '@/assets/light-theme.webp';
@@ -10,11 +10,12 @@ import { useTheme } from '@/shared/contexts/ThemeContext';
 import '../styles/Auth.css';
 
 export function Auth() {
-  const { signInWithEmail, signUpWithEmail, signInWithProvider, user, isLoading } = useAuth();
+  const { signInWithEmail, signUpWithEmail, signInWithProvider, resetPassword, user, isLoading } = useAuth();
   const { theme } = useTheme();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
+  const emailInputRef = useRef(null);
 
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
@@ -22,8 +23,10 @@ export function Auth() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [username, setUsername] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
   const [providerLoading, setProviderLoading] = useState('');
   const [error, setError] = useState(null);
+  const [resetMessage, setResetMessage] = useState('');
 
   const isDark = theme === 'dark';
   const usernameFieldId = 'auth-username';
@@ -41,6 +44,7 @@ export function Auth() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError(null);
+    setResetMessage('');
 
     if (!isLogin && password !== confirmPassword) {
       setError(t('auth.passwordsDoNotMatch'));
@@ -66,8 +70,32 @@ export function Auth() {
     }
   };
 
+  const handleForgotPassword = async () => {
+    setError(null);
+    setResetMessage('');
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError(t('auth.enterEmailFirst'));
+      emailInputRef.current?.focus();
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      await resetPassword(trimmedEmail);
+      const msg = t('auth.resetPasswordSent');
+      setResetMessage(msg);
+      toast.success(msg);
+    } catch (err) {
+      setError(err.message || t('auth.genericError'));
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
   const handleProviderLogin = async (provider) => {
     setError(null);
+    setResetMessage('');
     setProviderLoading(provider);
     try {
       await signInWithProvider(provider);
@@ -107,7 +135,7 @@ export function Auth() {
       {/* Color + brightness overlay for form readability */}
       <div className="auth-blur-overlay" aria-hidden="true" />
 
-      {/* Left decorative panel */}
+      {/* Left decorative showcase panel (uses distinct story copy, no duplicate logo) */}
       <div className="auth-panel-left">
         <div
           className={`auth-panel-bg ${isDark ? 'is-hidden' : 'is-active'}`}
@@ -120,34 +148,16 @@ export function Auth() {
           aria-hidden="true"
         />
 
-        <div className="auth-brand">
-          <span className="auth-brand-icon">
-            <Sparkles size={20} />
-          </span>
-          <span className="auth-brand-name">
-            {BRAND_WORDMARK_LEAD}
-            <span className="auth-brand-accent">{BRAND_WORDMARK_ACCENT}</span>
-          </span>
-        </div>
-
         <div className="auth-panel-spotlight">
-          <div className="auth-panel-badge">{isLogin ? t('auth.signIn') : t('auth.signUp')}</div>
           <div className="auth-panel-copy">
-            <h1>{isLogin ? t('auth.welcomeBack') : t('auth.createCozyAccount')}</h1>
-            <p>{t('auth.oauthHint')}</p>
+            <p>{t('auth.storyDescription')}</p>
           </div>
 
           <div className="auth-panel-highlights" aria-hidden="true">
-            <span>{t('auth.valueFast')}</span>
-            <span>{t('auth.valueSafe')}</span>
-            <span>{t('auth.valueSync')}</span>
+            <span>{t('auth.storyPillWatchlist')}</span>
+            <span>{t('auth.storyPillFavorites')}</span>
+            <span>{t('auth.storyPillRecommendations')}</span>
           </div>
-        </div>
-
-        <div className="auth-panel-footer-dots">
-          <span />
-          <span />
-          <span />
         </div>
       </div>
 
@@ -163,25 +173,34 @@ export function Auth() {
             <p className="auth-eyebrow">
               {isLogin ? t('auth.signIn') : t('auth.signUp')}
             </p>
-            <h2>{isLogin ? t('auth.welcomeBack') : t('auth.createCozyAccount')}</h2>
+            <h1>{isLogin ? t('auth.welcomeBack') : t('auth.createCozyAccount')}</h1>
             <p className="auth-subhead">
               {isLogin ? t('auth.noAccount') : t('auth.haveAccount')}{' '}
-              <button type="button" className="auth-toggle-link" onClick={() => setIsLogin((v) => !v)}>
+              <button
+                type="button"
+                className="auth-toggle-link"
+                onClick={() => {
+                  setError(null);
+                  setResetMessage('');
+                  setIsLogin((v) => !v);
+                }}
+              >
                 {isLogin ? t('auth.signUpNow') : t('auth.signInNow')}
               </button>
             </p>
           </div>
 
-          <div className="auth-value-strip" aria-hidden="true">
-            <span>{t('auth.valueFast')}</span>
-            <span>{t('auth.valueSafe')}</span>
-            <span>{t('auth.valueSync')}</span>
-          </div>
-
           {error && (
-            <div className="auth-error">
+            <div className="auth-error" role="alert">
               <span className="auth-error-dot" />
               {error}
+            </div>
+          )}
+
+          {resetMessage && (
+            <div className="auth-success" role="status">
+              <CheckCircle2 size={16} aria-hidden="true" />
+              <span>{resetMessage}</span>
             </div>
           )}
 
@@ -190,7 +209,7 @@ export function Auth() {
               type="button"
               className="auth-provider-btn auth-provider-btn-google"
               onClick={() => handleProviderLogin('google')}
-              disabled={loading || Boolean(providerLoading)}
+              disabled={loading || resetLoading || Boolean(providerLoading)}
               aria-label={t('auth.continueWithGoogle')}
               title={t('auth.continueWithGoogle')}
             >
@@ -200,7 +219,7 @@ export function Auth() {
               type="button"
               className="auth-provider-btn auth-provider-btn-facebook"
               onClick={() => handleProviderLogin('facebook')}
-              disabled={loading || Boolean(providerLoading)}
+              disabled={loading || resetLoading || Boolean(providerLoading)}
               aria-label={t('auth.continueWithFacebook')}
               title={t('auth.continueWithFacebook')}
             >
@@ -212,7 +231,7 @@ export function Auth() {
             <span>{t('auth.orUseEmail')}</span>
           </div>
 
-	          <form className="auth-form" onSubmit={handleSubmit}>
+          <form className="auth-form" onSubmit={handleSubmit}>
             {!isLogin && (
               <div className="auth-field">
                 <label className="auth-field-label" htmlFor={usernameFieldId}>{t('auth.username')}</label>
@@ -235,6 +254,7 @@ export function Auth() {
               <div className="auth-input-wrap">
                 <Mail size={17} className="auth-input-icon" />
                 <input
+                  ref={emailInputRef}
                   id={emailFieldId}
                   type="email"
                   value={email}
@@ -249,8 +269,13 @@ export function Auth() {
               <div className="auth-field-row">
                 <label className="auth-field-label" htmlFor={passwordFieldId}>{t('auth.password')}</label>
                 {isLogin && (
-                  <button type="button" className="auth-forgot">
-                    {t('auth.forgotPassword') || 'Forgot password?'}
+                  <button
+                    type="button"
+                    className="auth-forgot"
+                    onClick={handleForgotPassword}
+                    disabled={resetLoading || loading}
+                  >
+                    {resetLoading ? t('auth.sendingReset') : t('auth.forgotPassword')}
                   </button>
                 )}
               </div>
@@ -286,7 +311,7 @@ export function Auth() {
               </div>
             )}
 
-            <button type="submit" className="auth-submit" disabled={loading}>
+            <button type="submit" className="auth-submit" disabled={loading || resetLoading}>
               {loading
                 ? isLogin
                   ? t('common.loading')
@@ -296,18 +321,6 @@ export function Auth() {
                   : t('auth.signUp')}
             </button>
           </form>
-
-          <div className="auth-trust-note">
-            <ShieldCheck size={16} />
-            <span>{t('auth.oauthHint')}</span>
-          </div>
-
-          <p className="auth-footnote">
-            {isLogin ? t('auth.noAccount') : t('auth.haveAccount')}{' '}
-            <button type="button" className="auth-toggle-link" onClick={() => setIsLogin((v) => !v)}>
-              {isLogin ? t('auth.signUpNow') : t('auth.signInNow')}
-            </button>
-          </p>
         </div>
       </div>
     </div>

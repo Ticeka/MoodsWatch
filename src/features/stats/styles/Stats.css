@@ -99,6 +99,22 @@
   font-size: 0.9rem;
 }
 
+.stats-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  border-radius: var(--radius-xl);
+  border: 1px dashed var(--border-strong);
+  background: color-mix(in srgb, var(--bg-elevated) 85%, transparent);
+}
+
+.stats-empty-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 /* ── Heatmap ── */
 .stats-heatmap-outer {
   overflow-x: auto;

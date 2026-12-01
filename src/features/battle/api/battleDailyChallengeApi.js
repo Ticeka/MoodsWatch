@@ -57,3 +57,33 @@ export async function fetchDailyChallengeStreak(userId, limit = 30) {
 
   return data || [];
 }
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export async function saveDailyChallengeCompletion({ userId, challengeDate, sessionId = null } = {}) {
+  if (!supabase || !userId || !challengeDate) {
+    return null;
+  }
+
+  const normalizedSessionId = typeof sessionId === 'string' && UUID_REGEX.test(sessionId) ? sessionId : null;
+
+  const { data, error } = await supabase
+    .from('daily_challenge_completions')
+    .upsert(
+      {
+        user_id: userId,
+        challenge_date: challengeDate,
+        session_id: normalizedSessionId,
+        completed_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,challenge_date' },
+    )
+    .select('id, challenge_date')
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  return data || null;
+}

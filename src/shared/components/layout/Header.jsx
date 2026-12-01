@@ -1,7 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart2, BookMarked, ChevronDown, Coffee, Command, Globe, Home, ListOrdered, LogOut, Menu, Moon, QrCode, Search, Settings, ShieldAlert, Sparkles, Sun, User, Users, Users2, X } from 'lucide-react';
+import { BarChart2, BookHeart, ChevronDown, ClipboardCheck, Coffee, Command, Compass, Globe, Home, LogOut, Menu, Moon, PartyPopper, QrCode, Search, Settings, ShieldAlert, Sparkles, Sun, Trophy, User, Users, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useTheme } from '@/shared/contexts/ThemeContext';
@@ -255,22 +255,22 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
 
           <nav className="desktop-nav" aria-label={t('layout.mainNav')}>
             <Link to="/" className={`nav-link ${isActive('/') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.home')}>
-              <Home size={16} /><span className="nav-link-label">{t('layout.home')}</span>
+              <Home size={16} strokeWidth={isActive('/') ? 2.4 : 2} /><span className="nav-link-label">{t('layout.home')}</span>
             </Link>
             <Link to="/discover" className={`nav-link ${isActive('/discover') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.discover')}>
-              <Search size={16} /><span className="nav-link-label">{t('layout.discover')}</span>
+              <Compass size={16} strokeWidth={isActive('/discover') ? 2.4 : 2} /><span className="nav-link-label">{t('layout.discover')}</span>
             </Link>
             <Link to="/battle" className={`nav-link ${isActive('/battle') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.battle')}>
               <BattleVsIcon size={17} /><span className="nav-link-label">{t('layout.battle')}</span>
             </Link>
             <Link to="/tierlist" className={`nav-link ${isTierListActive ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.tierlist')}>
-              <ListOrdered size={16} /><span className="nav-link-label">{t('layout.tierlist')}</span>
+              <Trophy size={16} strokeWidth={isTierListActive ? 2.4 : 2} /><span className="nav-link-label">{t('layout.tierlist')}</span>
             </Link>
             <Link to="/party" className={`nav-link ${isActive('/party') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.party')}>
-              <Users2 size={17} /><span className="nav-link-label">{t('layout.party')}</span>
+              <PartyPopper size={16} strokeWidth={isActive('/party') ? 2.4 : 2} /><span className="nav-link-label">{t('layout.party')}</span>
             </Link>
             <Link to="/watchlist" className={`nav-link ${isActive('/watchlist') ? 'active' : ''}`} onClick={closeMobileMenu} title={t('layout.watchlist')}>
-              <BookMarked size={16} /><span className="nav-link-label">{t('layout.watchlist')}</span>
+              <BookHeart size={16} strokeWidth={isActive('/watchlist') ? 2.4 : 2} /><span className="nav-link-label">{t('layout.watchlist')}</span>
             </Link>
           </nav>
 
@@ -420,13 +420,13 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
             <Home size={18} /> {t('layout.home')}
           </Link>
           <Link to="/discover" className={`drawer-link ${isActive('/discover') ? 'active' : ''}`} onClick={closeMobileMenu}>
-            <Search size={18} /> {t('layout.discover')}
+            <Compass size={18} /> {t('layout.discover')}
           </Link>
           <Link to="/battle" className={`drawer-link ${isActive('/battle') ? 'active' : ''}`} onClick={closeMobileMenu}>
             <BattleVsIcon size={18} /> {t('layout.battle')}
           </Link>
           <Link to="/watchlist" className={`drawer-link ${isActive('/watchlist') ? 'active' : ''}`} onClick={closeMobileMenu}>
-            <BookMarked size={18} /> {t('layout.watchlist')}
+            <BookHeart size={18} /> {t('layout.watchlist')}
           </Link>
           {user && (
             <Link to="/profile" className={`drawer-link ${isActive('/profile') ? 'active' : ''}`} onClick={closeMobileMenu}>
@@ -439,10 +439,10 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
           </div>
 
           <Link to="/party" className={`drawer-link ${isActive('/party') ? 'active' : ''}`} onClick={closeMobileMenu}>
-            <Users2 size={18} /> {t('layout.party')}
+            <PartyPopper size={18} /> {t('layout.party')}
           </Link>
           <Link to="/tierlist" className={`drawer-link ${isTierListActive ? 'active' : ''}`} onClick={closeMobileMenu}>
-            <ListOrdered size={18} /> {t('layout.tierlist')}
+            <Trophy size={18} /> {t('layout.tierlist')}
           </Link>
           <Link to="/stats" className={`drawer-link ${isActive('/stats') ? 'active' : ''}`} onClick={closeMobileMenu}>
             <BarChart2 size={18} /> {t('layout.stats')}
@@ -466,9 +466,14 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
                 <span>{userLabel}</span>
               </div>
               {canAccessAdmin && (
-                <Link to="/admin" className="drawer-link admin" onClick={closeMobileMenu}>
-                  <ShieldAlert size={18} /> {t('layout.admin')}
-                </Link>
+                <>
+                  <Link to="/admin" className="drawer-link admin" onClick={closeMobileMenu}>
+                    <ShieldAlert size={18} /> {t('layout.admin')}
+                  </Link>
+                  <Link to="/admin/data-audit" className="drawer-link admin" onClick={closeMobileMenu}>
+                    <ClipboardCheck size={18} /> {pick('ตรวจสอบข้อมูลที่ขาด', 'Data Audit')}
+                  </Link>
+                </>
               )}
               <button type="button" onClick={signOut} className="drawer-link logout">
                 <LogOut size={18} /> {t('layout.logout')}
@@ -523,7 +528,7 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
           <span className="bottom-nav-label">{t('layout.home')}</span>
         </Link>
         <Link to="/discover" className={`bottom-nav-item ${isActive('/discover') ? 'active' : ''}`} onClick={closeMobileMenu}>
-          <Search size={22} className="bottom-nav-icon" strokeWidth={isActive('/discover') ? 2.4 : 2} />
+          <Compass size={22} className="bottom-nav-icon" strokeWidth={isActive('/discover') ? 2.4 : 2} />
           <span className="bottom-nav-label">{t('layout.discover')}</span>
         </Link>
         <Link to="/battle" className={`bottom-nav-item ${isActive('/battle') ? 'active' : ''}`} onClick={closeMobileMenu}>
@@ -531,7 +536,7 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
           <span className="bottom-nav-label">{t('layout.battle')}</span>
         </Link>
         <Link to="/watchlist" className={`bottom-nav-item ${isActive('/watchlist') ? 'active' : ''}`} onClick={closeMobileMenu}>
-          <BookMarked size={22} className="bottom-nav-icon" strokeWidth={isActive('/watchlist') ? 2.4 : 2} />
+          <BookHeart size={22} className="bottom-nav-icon" strokeWidth={isActive('/watchlist') ? 2.4 : 2} />
           <span className="bottom-nav-label">{t('layout.watchlist')}</span>
         </Link>
         {user ? (
@@ -639,10 +644,16 @@ export function Header({ onOpenCommandPalette, onOpenDonate } = {}) {
           )}
 
           {canAccessAdmin && (
-            <Link to="/admin" className="dropdown-item admin-item" onClick={() => setDropdownOpen(false)} role="menuitem">
-              <ShieldAlert size={16} />
-              <span>{t('layout.adminDesktop')}</span>
-            </Link>
+            <>
+              <Link to="/admin" className="dropdown-item admin-item" onClick={() => setDropdownOpen(false)} role="menuitem">
+                <ShieldAlert size={16} />
+                <span>{t('layout.adminDesktop')}</span>
+              </Link>
+              <Link to="/admin/data-audit" className="dropdown-item admin-item" onClick={() => setDropdownOpen(false)} role="menuitem">
+                <ClipboardCheck size={16} />
+                <span>{pick('ตรวจสอบข้อมูลที่ขาด', 'Data Audit')}</span>
+              </Link>
+            </>
           )}
 
           <div className="dropdown-divider"></div>

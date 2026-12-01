@@ -27,26 +27,28 @@ export const PartyRevealView = React.memo(function PartyRevealView({
     ),
     [answers, currentRound?.id, members]
   );
-  const [animatedLeaderboard, setAnimatedLeaderboard] = useState(() => leaderboard);
+  const [settledRoundId, setSettledRoundId] = useState(null);
+  const animatedLeaderboard = !currentRound?.id || settledRoundId === currentRound.id
+    ? leaderboard
+    : previousLeaderboard;
 
   useEffect(() => {
-    if (!currentRound?.id) {
-      setAnimatedLeaderboard(leaderboard);
+    const roundId = currentRound?.id;
+    if (!roundId) {
       return undefined;
     }
 
-    setAnimatedLeaderboard(previousLeaderboard);
     const reduceMotion = typeof window !== 'undefined'
       ? window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
       : false;
     const timeoutId = window.setTimeout(() => {
-      setAnimatedLeaderboard(leaderboard);
+      setSettledRoundId(roundId);
     }, reduceMotion ? 0 : 520);
 
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [currentRound?.id, leaderboard, previousLeaderboard]);
+  }, [currentRound?.id]);
 
   return (
     currentRound?.kind === 'title-guess' ? (

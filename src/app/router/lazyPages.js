@@ -52,6 +52,7 @@ export const AdminRecommendationPreviewPage = lazyFeatureExport(() => import('@/
 export const AdminDonatePage = lazyFeatureExport(() => import('@/features/admin'), 'AdminDonate');
 export const AdminSupportModalPage = lazyFeatureExport(() => import('@/features/admin'), 'AdminSupportModal');
 export const AdminFetchPage = lazyFeatureExport(() => import('@/features/admin'), 'AdminFetch');
+export const AdminDataAuditPage = lazyFeatureExport(() => import('@/features/admin'), 'AdminDataAudit');
 export const AdminGuidePage = lazyFeatureExport(() => import('@/features/admin'), 'AdminGuide');
 export const AdminLinksPage = lazyFeatureExport(() => import('@/features/admin'), 'AdminLinks');
 export const AdminDailyChallengePage = lazyFeatureExport(() => import('@/features/admin'), 'AdminDailyChallenge');

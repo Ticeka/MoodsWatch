@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 
 const INITIAL_FILTERS = {
@@ -14,14 +14,29 @@ export function useDiscoverFilters() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get('q') || '');
   const [filters, setFilters] = useState(INITIAL_FILTERS);
-  const suppressUrlSyncRef = useRef(false);
-  const lastGlobalSearchRef = useRef(0);
+  const [lastSyncedSearch, setLastSyncedSearch] = useState(location.search);
+  const [lastGlobalSubmittedAt, setLastGlobalSubmittedAt] = useState(0);
+
+  if (location.search !== lastSyncedSearch) {
+    setLastSyncedSearch(location.search);
+    const nextUrlQuery = new URLSearchParams(location.search).get('q') || '';
+    setQuery(nextUrlQuery);
+    setFilters((prev) => ({ ...prev, scope: 'all', titleType: 'all', tag: '', page: 1 }));
+  }
+
+  const globalSearch = location.state?.globalSearch;
+  if (globalSearch?.submittedAt && globalSearch.submittedAt !== lastGlobalSubmittedAt) {
+    setLastGlobalSubmittedAt(globalSearch.submittedAt);
+    setQuery(globalSearch.query || '');
+    setFilters((prev) => ({ ...prev, scope: 'all', titleType: 'all', tag: '', page: 1 }));
+  }
 
   const syncQueryToUrl = useCallback((nextQuery) => {
-    suppressUrlSyncRef.current = true;
     const nextParams = new URLSearchParams(searchParams);
     if (nextQuery) nextParams.set('q', nextQuery);
     else nextParams.delete('q');
+    const nextSearchString = nextParams.toString();
+    setLastSyncedSearch(nextSearchString ? `?${nextSearchString}` : '');
     setSearchParams(nextParams, { replace: true });
   }, [searchParams, setSearchParams]);
 
@@ -70,26 +85,6 @@ export function useDiscoverFilters() {
     setFilters(INITIAL_FILTERS);
     updateQuery('');
   }, [updateQuery]);
-
-  useEffect(() => {
-    if (suppressUrlSyncRef.current) {
-      suppressUrlSyncRef.current = false;
-      return;
-    }
-    const nextUrlQuery = new URLSearchParams(location.search).get('q') || '';
-    setQuery(nextUrlQuery);
-    setFilters((prev) => ({ ...prev, scope: 'all', titleType: 'all', tag: '', page: 1 }));
-  }, [location.search]);
-
-  useEffect(() => {
-    const globalSearch = location.state?.globalSearch;
-    if (!globalSearch?.submittedAt || lastGlobalSearchRef.current === globalSearch.submittedAt) {
-      return;
-    }
-    lastGlobalSearchRef.current = globalSearch.submittedAt;
-    updateQuery(globalSearch.query || '', { syncUrl: false });
-    setFilters((prev) => ({ ...prev, scope: 'all', titleType: 'all', tag: '', page: 1 }));
-  }, [location.state, updateQuery]);
 
   return {
     query,

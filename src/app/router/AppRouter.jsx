@@ -10,6 +10,7 @@ import {
   AdminContentReportsPage,
   AdminDailyChallengePage,
   AdminDashboardPage,
+  AdminDataAuditPage,
   AdminDuplicatesPage,
   AdminFetchPage,
   AdminGuidePage,
@@ -155,6 +156,7 @@ export function AppRouter() {
               <Route path="donate" element={<AdminDonatePage />} />
               <Route path="support-modal" element={<AdminSupportModalPage />} />
               <Route path="fetch" element={<AdminFetchPage />} />
+              <Route path="data-audit" element={<AdminDataAuditPage />} />
               <Route path="links" element={<AdminLinksPage />} />
               <Route path="daily" element={<AdminDailyChallengePage />} />
               <Route path="tierlists" element={<AdminTierlistsPage />} />

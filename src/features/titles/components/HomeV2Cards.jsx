@@ -3,6 +3,14 @@ import { Disc3, Swords, ListOrdered, Eye, Hash, Play, Youtube, Film, Music2 } fr
 import { getTemplatePreviewArtworkSource } from '@/features/tierlist/lib/tierlistPreviewUtils';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 
+function handleCardKeyDown(event, onClick) {
+  if (!onClick) return;
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    onClick(event);
+  }
+}
+
 function formatCount(n) {
   if (!n) return '0';
   const num = Number(n);
@@ -71,7 +79,13 @@ export function PartyCard({ template, onClick }) {
   const templateName = (language === 'th' ? template.nameTh : null) || template.name;
 
   return (
-    <div className="hv2-card hv2-card--game hv2-card--party" onClick={onClick}>
+    <div
+      className="hv2-card hv2-card--game hv2-card--party"
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => handleCardKeyDown(e, onClick)}
+    >
       <div className="hv2-card-img">
         {coverUrl
           ? <img src={coverUrl} alt={templateName} loading="lazy" decoding="async" draggable={false} />
@@ -101,7 +115,13 @@ export function BattleCard({ deck, onClick }) {
   const ownerName = deck.ownerDisplayName || pick('คอมมูนิตี้', 'Community');
 
   return (
-    <div className="hv2-card hv2-card--game hv2-card--battle" onClick={onClick}>
+    <div
+      className="hv2-card hv2-card--game hv2-card--battle"
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => handleCardKeyDown(e, onClick)}
+    >
       <div className="hv2-card-img">
         {coverUrl
           ? <img src={coverUrl} alt={name} loading="lazy" decoding="async" draggable={false} />
@@ -131,7 +151,13 @@ export function TierlistCard({ template, onClick }) {
   const subtitle = String(firstCustomItem?.subtitle || firstCustomItem?.artistName || '').trim()
     || getTierlistCategoryLabel(template?.category, pick);
   return (
-    <div className="hv2-card hv2-card--game hv2-card--tierlist" onClick={onClick}>
+    <div
+      className="hv2-card hv2-card--game hv2-card--tierlist"
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => handleCardKeyDown(e, onClick)}
+    >
       <div className="hv2-card-img">
         {coverUrl
           ? (
@@ -174,7 +200,13 @@ export function TrendingCard({ title, rank, onClick }) {
         ? pick('มันฮวา', 'Manhwa')
         : title.type || pick('เรื่องแนะนำ', 'Title');
   return (
-    <div className="hv2-card" onClick={onClick}>
+    <div
+      className="hv2-card"
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => handleCardKeyDown(e, onClick)}
+    >
       <div className="hv2-card-img">
         {coverUrl
           ? <img src={coverUrl} alt={name} loading="lazy" decoding="async" draggable={false} />

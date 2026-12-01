@@ -27,6 +27,32 @@
   transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.discover-title-poster-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 1.25rem;
+  text-align: center;
+  color: var(--text-tertiary);
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--primary-500) 10%, var(--bg-secondary)) 0%,
+    var(--bg-elevated) 100%
+  );
+}
+
+.discover-title-poster-fallback span {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .discover-title-card:hover .discover-title-poster {
   transform: scale(1.04);
 }
@@ -80,17 +106,18 @@
 }
 
 .discover-title-chip {
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(22, 14, 12, 0.72);
   color: #fff7f3;
-  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .discover-title-chip-type {
-  background: rgba(232, 111, 103, 0.2);
+  background: rgba(165, 38, 86, 0.84);
+  border-color: rgba(255, 218, 232, 0.22);
 }
 
 .discover-title-chip-ghost {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(22, 14, 12, 0.68);
 }
 
 .discover-title-open {
@@ -299,6 +326,17 @@
 
 .discover-title-tag {
   background: color-mix(in srgb, var(--paper-tint) 88%, white);
+}
+
+[data-theme="dark"] .discover-title-stat,
+[data-theme="dark"] .discover-title-tag {
+  background: rgba(255, 226, 206, 0.08);
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .discover-title-tag.is-mood {
+  background: rgba(168, 85, 247, 0.16);
+  color: #d8b4fe;
 }
 
 [data-theme="dark"] .discover-title-poster-wrap {

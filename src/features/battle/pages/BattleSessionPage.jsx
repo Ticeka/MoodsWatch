@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeftRight, BarChart3, ChevronLeft, Copy, Crown, ExternalLink, Image as ImageIcon, Medal, Music, Play, RotateCcw, Swords, Trophy } from 'lucide-react';
 import {
+  createBattleSession,
   getBattleDecisionCount,
   getBattleSession,
   getBattleSessionSummary,
   getLiveBattleRanking,
+  getStoredBattleDecks,
   getStoredBattleSessions,
   recordBattleVote,
   restartBattleSession,
@@ -14,10 +16,13 @@ import {
 } from '@/features/battle/lib/battleStore';
 import {
   fetchBattleCommunityRollup,
+  fetchPublicBattleDeckById,
   fetchRemoteBattleSession,
   persistRemoteBattleSession as persistRemoteBattleSessionRemote,
 } from '@/features/battle/api/battleRemoteApi';
+import { saveDailyChallengeCompletion } from '@/features/battle/api/battleDailyChallengeApi';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
+import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { Button } from '@/shared/components/ui/Button';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import {
@@ -313,10 +318,10 @@ function BattleMatchCard({ title, trailer, voteLabel, voteIcon, onVote, onPlayTr
                   onClick={onPlayTrailer}
                   aria-label={`Preview ${displayName}`}
                 >
-                  <Play size={18} /><span>Preview song</span>
+                  <Play size={18} /><span>{pick('ฟังตัวอย่างเพลง', 'Preview song')}</span>
                 </button>
               ) : (
-                <span className="battle-card-media-status">No preview available</span>
+                <span className="battle-card-media-status">{pick('ไม่มีตัวอย่างเพลง', 'No preview available')}</span>
               )}
             </div>
           </div>
@@ -463,7 +468,7 @@ function BattleMatchCard({ title, trailer, voteLabel, voteIcon, onVote, onPlayTr
         </div>
         <div className="battle-card-info">
           <div className="battle-card-info-text">
-            <span className="battle-card-song-type-badge"><ImageIcon size={10} />Custom image</span>
+            <span className="battle-card-song-type-badge"><ImageIcon size={10} />{pick('รูปภาพกำหนดเอง', 'Custom image')}</span>
             <h2>{displayName}</h2>
             <p className="battle-card-info-sub">{getMetaLine(title)}</p>
           </div>
@@ -494,7 +499,7 @@ function BattleMatchCard({ title, trailer, voteLabel, voteIcon, onVote, onPlayTr
         </div>
         <div className="battle-card-info battle-card-info--text">
           <div className="battle-card-info-text">
-            <span className="battle-card-song-type-badge battle-card-song-type-badge--text">Text card</span>
+            <span className="battle-card-song-type-badge battle-card-song-type-badge--text">{pick('การ์ดข้อความ', 'Text card')}</span>
             <h2>{displayName}</h2>
             <p className="battle-card-info-sub">{getMetaLine(title)}</p>
           </div>
@@ -564,8 +569,12 @@ function BattleMatchCard({ title, trailer, voteLabel, voteIcon, onVote, onPlayTr
 export function BattleSessionPage() {
   const navigate = useNavigate();
   const { sessionId } = useParams();
+  const [searchParams] = useSearchParams();
   const { user } = useAuth();
+  const { showAdult } = useAgeGate();
   const { t } = useLanguage();
+  const legacyDeckId = sessionId === 'session' ? searchParams.get('deck') : null;
+  const legacyDailyDate = sessionId === 'session' ? searchParams.get('daily') : null;
   const [session, setSession] = useState(() => getBattleSession(sessionId));
   const [communityRollup, setCommunityRollup] = useState(null);
   const [isCommunityLoading, setIsCommunityLoading] = useState(false);
@@ -579,6 +588,37 @@ export function BattleSessionPage() {
     let cancelled = false;
 
     async function loadSession() {
+      if (sessionId === 'session' && legacyDeckId) {
+        try {
+          const deck = await fetchPublicBattleDeckById(legacyDeckId)
+            || getStoredBattleDecks().find((entry) => entry.id === legacyDeckId)
+            || null;
+          if (!cancelled && deck && Array.isArray(deck.titles) && deck.titles.length >= 8) {
+            let created = saveBattleSession(createBattleSession(deck, {
+              catalogCount: deck.titles.length,
+              excludesAdultContent: !showAdult,
+              dailyChallengeDate: legacyDailyDate || null,
+            }));
+            if (user?.id) {
+              try {
+                created = saveBattleSession(await persistRemoteBattleSessionRemote(user.id, created, {
+                  skipEmptyVotePrune: true,
+                }));
+              } catch (syncError) {
+                console.warn('Failed to persist newly created deck session', syncError);
+              }
+            }
+            if (!cancelled) {
+              setSession(created);
+              navigate(`/battle/${created.id}`, { replace: true });
+            }
+            return;
+          }
+        } catch (deckError) {
+          console.warn('Failed to bootstrap session from deck param', deckError);
+        }
+      }
+
       const localSession = getBattleSession(sessionId);
       if (!cancelled) setSession(localSession || null);
 
@@ -604,7 +644,7 @@ export function BattleSessionPage() {
 
     loadSession();
     return () => { cancelled = true; };
-  }, [sessionId, user?.id]);
+  }, [legacyDailyDate, legacyDeckId, navigate, sessionId, showAdult, user?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -746,6 +786,15 @@ export function BattleSessionPage() {
       } catch (saveError) {
         console.warn('Failed to persist remote battle update', saveError);
         toast.error(t('battle.updateSyncFailed'));
+      }
+      if (persisted?.status === 'completed' && persisted?.dailyChallengeDate) {
+        saveDailyChallengeCompletion({
+          userId: user.id,
+          challengeDate: persisted.dailyChallengeDate,
+          sessionId: persisted.id,
+        }).catch((dailyError) => {
+          console.warn('Failed to record daily challenge completion', dailyError);
+        });
       }
     }
     if (persisted?.status === 'completed' && persisted?.deckFingerprint) {

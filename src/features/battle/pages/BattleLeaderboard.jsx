@@ -24,7 +24,7 @@ export function BattleLeaderboard() {
     if (!supabase) return;
     setLoading(true);
     try {
-      const orderCol = sort === 'elo' ? 'elo_score' : sort === 'wins' ? 'wins' : 'wins';
+      const orderCol = sort === 'elo' ? 'elo_score' : sort === 'win_rate' ? 'win_rate' : 'wins';
       const { data, error } = await supabase
         .from('battle_title_stats')
         .select(`
