@@ -21,8 +21,8 @@ import {
   RECOMMENDATION_TYPE_OPTIONS,
 } from '@/features/profile/lib/profileStore';
 
-const RESULTS_PAGE_SIZE = 16;
-const RECOMMEND_LIMIT = RESULTS_PAGE_SIZE * 25; // 400 — enough pages, limits filter chain cost
+const RESULTS_PAGE_SIZE = 12;
+const RECOMMEND_LIMIT = 400; // enough pages, limits filter chain cost
 
 export function useHomeDiscovery({
   watchlist,
