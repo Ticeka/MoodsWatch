@@ -1,10 +1,11 @@
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { useFavoriteTitles } from '@/features/profile/hooks/useFavoriteTitles';
 import { useHiddenTitles } from '@/features/profile/hooks/useHiddenTitles';
 import { useProfilePreferences } from '@/features/profile/hooks/useProfilePreferences';
 import { useWatchlist } from '@/features/watchlist/contexts/WatchlistContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
 import { HomeContinueSection } from '@/features/titles/components/HomeContinueSection';
 import { HomeEditorialSections } from '@/features/titles/components/HomeEditorialSections';
 import { HomeFinderSection } from '@/features/titles/components/HomeFinderSection';
@@ -24,7 +25,8 @@ function focusFinder() {
 }
 
 export function Home() {
-  const [isFinderOpen, setIsFinderOpen] = useState(false);
+  const [isFinderOpen, setIsFinderOpen] = useHistoryEntryState('home.finderOpen', false);
+  const focusFinderOnOpen = useRef(false);
   const { language, t } = useLanguage();
   const { showAdult } = useAgeGate();
   const { watchlist, advanceProgress, updateItem, setConsumptionTarget, catchUpToTarget } = useWatchlist();
@@ -64,12 +66,19 @@ export function Home() {
   const showTrendingSection = showHomeShelves && (discovery.hasTrendingBlock || !discovery.hasEditorialBlocks);
 
   useLayoutEffect(() => {
-    if (isFinderOpen) focusFinder();
+    if (isFinderOpen && focusFinderOnOpen.current) {
+      focusFinderOnOpen.current = false;
+      focusFinder();
+    }
   }, [isFinderOpen]);
 
   function openFinder() {
-    if (isFinderOpen) focusFinder();
-    else setIsFinderOpen(true);
+    if (isFinderOpen) {
+      focusFinder();
+    } else {
+      focusFinderOnOpen.current = true;
+      setIsFinderOpen(true);
+    }
   }
 
   function closeFinder() {

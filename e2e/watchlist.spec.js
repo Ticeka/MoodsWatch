@@ -72,6 +72,60 @@ test.describe('Watchlist — public structure', () => {
   });
 });
 
+test('restores the Watchlist filters, loaded cards, and tab when going back', async ({ page }) => {
+  const titles = Array.from({ length: 50 }, (_, index) => ({
+    id: index + 1,
+    slug: `watchlist-title-${index + 1}`,
+    canonical_title: `Watchlist Title ${String(index + 1).padStart(2, '0')}`,
+    type: 'anime',
+    subtype: 'anime',
+    cover_image: '/battle-placeholder.svg',
+    is_adult: false,
+  }));
+  await page.addInitScript((titleIds) => {
+    localStorage.setItem('moodtoon-language', 'en');
+    localStorage.setItem('moodtoon-watchlist', JSON.stringify(titleIds.map((titleId, index) => ({
+      titleId,
+      status: index === titleIds.length - 1 ? 'completed' : 'planned',
+    }))));
+  }, titles.map(({ id }) => id));
+  await page.route('**/rest/v1/**', (route) => route.fulfill({ json: [] }));
+  await page.route('**/rest/v1/canonical_titles?*', (route) => {
+    const slug = new URL(route.request().url()).searchParams.get('slug');
+    return route.fulfill({ json: slug ? titles.filter((title) => `eq.${title.slug}` === slug) : titles });
+  });
+
+  await page.goto('/watchlist');
+  const planned = page.getByRole('group', { name: 'Filter by status' })
+    .getByRole('button', { name: 'Plan to watch/read' });
+  const sort = page.locator('.watchlist-sorter select');
+  const cards = page.locator('.watchlist-results-section .title-card');
+  const lastPlannedCard = cards.filter({ hasText: 'Watchlist Title 49' });
+  const detailTitle = page.getByRole('heading', { name: 'Watchlist Title 49', exact: true });
+
+  await planned.click();
+  await sort.selectOption('title');
+  await expect(cards).toHaveCount(48);
+  await page.getByRole('button', { name: 'Show 1 more', exact: true }).click();
+  await lastPlannedCard.click();
+  await expect(detailTitle).toBeVisible();
+
+  await page.goBack();
+  await expect(planned).toHaveAttribute('aria-pressed', 'true');
+  await expect(sort).toHaveValue('title');
+  await expect(lastPlannedCard).toBeVisible();
+  await expect(cards).toHaveCount(49);
+  await sort.selectOption('recent');
+  await expect(cards).toHaveCount(48);
+
+  const favorites = page.getByRole('tab', { name: 'Favorites & moods' });
+  await favorites.click();
+  await page.goForward();
+  await expect(detailTitle).toBeVisible();
+  await page.goBack();
+  await expect(favorites).toHaveAttribute('aria-selected', 'true');
+});
+
 // ── Auth-required flow tests (skipped in CI) ──────────────────────────────
 
 test.describe('Watchlist — authenticated flows (requires login)', () => {

@@ -8,6 +8,7 @@ import { useProfilePreferences } from '@/features/profile/hooks/useProfilePrefer
 import { useWatchlist } from '@/features/watchlist/contexts/WatchlistContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
 import { BRAND_NAME } from '@/shared/config/brand';
 import { SortSelect } from '@/shared/components/ui/SortSelect';
 import { TITLE_SORT_OPTIONS } from '@/shared/lib/titleSorting';
@@ -85,7 +86,8 @@ export function Discover() {
     t,
   });
 
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useHistoryEntryState('discover.mobileFiltersOpen', false);
+  const [hasFocusedSearch, setHasFocusedSearch] = useHistoryEntryState('discover.hasFocusedSearch', false);
   const filtersPanelId = useId();
   const [searchAutocompleteOpen, setSearchAutocompleteOpen] = useState(false);
   const [highlightedSuggestionIndex, setHighlightedSuggestionIndex] = useState(-1);
@@ -93,6 +95,13 @@ export function Discover() {
   const searchInputRef = useRef(null);
   const searchFormRef = useRef(null);
   const browseSectionRef = useRef(null);
+
+  useEffect(() => {
+    if (!hasFocusedSearch) {
+      searchInputRef.current?.focus({ preventScroll: true });
+      setHasFocusedSearch(true);
+    }
+  }, [hasFocusedSearch, setHasFocusedSearch]);
 
   const { watchlist } = useWatchlist();
   const { hiddenFromDiscoveryIds } = useHiddenTitles();

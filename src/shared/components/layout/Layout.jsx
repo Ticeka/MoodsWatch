@@ -1,8 +1,9 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { Header, Footer } from '@/shared/components/layout/Header';
 import { CoffeeSupportModal } from '@/shared/components/layout/CoffeeSupportModal';
+import { RouteScrollRestoration } from '@/shared/components/layout/RouteScrollRestoration';
 import { useMobileSwipeNavigation } from '@/shared/components/layout/useMobileSwipeNavigation';
 import {
   SUPPORT_MODAL_OPEN_EVENT,
@@ -28,6 +29,7 @@ export function Layout() {
   const [donateOpen, setDonateOpen] = useState(false);
   const [dismissToday, setDismissToday] = useState(false);
   const location = useLocation();
+  const navigationType = useNavigationType();
   const mainRef = useRef(null);
   const supportConfig = useSupportConfig();
   const donateConfig = useDonateConfig();
@@ -56,10 +58,6 @@ export function Layout() {
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, []);
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [location.pathname]);
 
   const shouldSuppressSupportPrompt = useMemo(() => {
     const pathname = location.pathname || '';
@@ -119,6 +117,7 @@ export function Layout() {
 
   return (
     <div className="app-wrapper">
+      <RouteScrollRestoration location={location} navigationType={navigationType} />
       <Header
         onOpenCommandPalette={openPalette}
         onOpenDonate={donateConfig.enabled ? openDonate : undefined}

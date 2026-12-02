@@ -48,7 +48,6 @@ export const DiscoverSearchField = forwardRef(function DiscoverSearchField({
           onFocus={onFocus}
           onKeyDown={onKeyDown}
           className="dv2-searchbox-input"
-          autoFocus
         />
         {query ? (
           <button

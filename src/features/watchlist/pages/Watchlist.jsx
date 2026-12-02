@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useFavoriteTitles } from '@/features/profile/hooks/useFavoriteTitles';
 import { useProfilePreferences } from '@/features/profile/hooks/useProfilePreferences';
@@ -7,6 +7,7 @@ import { TitleCard } from '@/shared/components/ui/Card';
 import { useCatalogTitlesQuery } from '@/features/discover/hooks/useCatalogTitlesQuery';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
 import { LIST_STATUS_OPTIONS, MOODS, getLocalizedLabel, getLocalizedMoodName, getMoodOptionsForAgeGate } from '@/shared/data/moods';
 import { filterTitlesForAgeGate } from '@/shared/lib/ageGate';
 import { isEpisodeBasedType } from '@/shared/lib/titleType';
@@ -134,11 +135,11 @@ export function Watchlist() {
   } = useWatchlist();
   const { favoriteTitleIds, isLoading: isFavoritesLoading, error: favoritesError } = useFavoriteTitles();
   const { prefs, savePreferences } = useProfilePreferences();
-  const [filter, setFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('recent');
-  const [listPage, setListPage] = useState(0);
+  const [filter, setFilter] = useHistoryEntryState('watchlist.filter', 'all');
+  const [sortBy, setSortBy] = useHistoryEntryState('watchlist.sortBy', 'recent');
+  const [listPage, setListPage] = useHistoryEntryState('watchlist.listPage', 0);
   const [isSavingMoods, setIsSavingMoods] = useState(false);
-  const [activeTab, setActiveTab] = useState('list');
+  const [activeTab, setActiveTab] = useHistoryEntryState('watchlist.activeTab', 'list');
   const [shareTarget, setShareTarget] = useState(null);
   const hydratedTitleMap = useMemo(
     () => new Map((watchlistTitles || []).map((entry) => [entry.id, entry])),
@@ -159,7 +160,6 @@ export function Watchlist() {
     isFetching: isTitleLibraryFetching,
   } = useCatalogTitlesQuery(titleIds, {
     enabled: titleIds.length > 0,
-    showAdult: true,
     queryKeyPrefix: 'watchlist-library-titles',
   });
 
@@ -215,7 +215,17 @@ export function Watchlist() {
 
   const LIST_PAGE_SIZE = 48;
 
-  useEffect(() => { setListPage(0); }, [filter, sortBy]);
+  function changeFilter(nextFilter) {
+    if (nextFilter === filter) return;
+    setFilter(nextFilter);
+    setListPage(0);
+  }
+
+  function changeSort(nextSort) {
+    if (nextSort === sortBy) return;
+    setSortBy(nextSort);
+    setListPage(0);
+  }
 
   const displayList = useMemo(() => {
     const filtered = filter === 'all'
@@ -566,7 +576,7 @@ export function Watchlist() {
                   <button
                     className={`filter-btn ${filter === 'all' ? 'active' : ''}`}
                     aria-pressed={filter === 'all'}
-                    onClick={() => setFilter('all')}
+                    onClick={() => changeFilter('all')}
                   >
                     {t('watchlist.all')}
                   </button>
@@ -579,7 +589,7 @@ export function Watchlist() {
                         key={option.id}
                         className={`filter-btn ${filter === option.id ? 'active' : ''}`}
                         aria-pressed={filter === option.id}
-                        onClick={() => setFilter(option.id)}
+                        onClick={() => changeFilter(option.id)}
                         style={filter === option.id ? { '--filter-color': option.color } : {}}
                       >
                         <span className="mr-1" aria-hidden="true">{option.icon}</span> {getLocalizedLabel(option, language)} <span className="count-badge" aria-label={t('watchlist.titlesInStatus', { count, status: getLocalizedLabel(option, language) })}>{count}</span>
@@ -591,7 +601,7 @@ export function Watchlist() {
                 <div className="watchlist-toolbar">
                   <SortSelect
                     value={sortBy}
-                    onChange={setSortBy}
+                    onChange={changeSort}
                     label={t('watchlist.sort')}
                     className="watchlist-sorter"
                   >

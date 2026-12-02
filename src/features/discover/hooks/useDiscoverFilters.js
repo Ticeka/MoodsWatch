@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
 
 const INITIAL_FILTERS = {
   scope: 'all',
@@ -13,22 +14,13 @@ export function useDiscoverFilters() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState(() => searchParams.get('q') || '');
-  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [filters, setFilters] = useHistoryEntryState('discover.filters', INITIAL_FILTERS);
   const [lastSyncedSearch, setLastSyncedSearch] = useState(location.search);
-  const [lastGlobalSubmittedAt, setLastGlobalSubmittedAt] = useState(0);
 
   if (location.search !== lastSyncedSearch) {
     setLastSyncedSearch(location.search);
     const nextUrlQuery = new URLSearchParams(location.search).get('q') || '';
     setQuery(nextUrlQuery);
-    setFilters((prev) => ({ ...prev, scope: 'all', titleType: 'all', tag: '', page: 1 }));
-  }
-
-  const globalSearch = location.state?.globalSearch;
-  if (globalSearch?.submittedAt && globalSearch.submittedAt !== lastGlobalSubmittedAt) {
-    setLastGlobalSubmittedAt(globalSearch.submittedAt);
-    setQuery(globalSearch.query || '');
-    setFilters((prev) => ({ ...prev, scope: 'all', titleType: 'all', tag: '', page: 1 }));
   }
 
   const syncQueryToUrl = useCallback((nextQuery) => {
@@ -44,31 +36,31 @@ export function useDiscoverFilters() {
     setQuery(nextQuery);
     if (resetPage) setFilters((prev) => ({ ...prev, page: 1 }));
     if (syncUrl) syncQueryToUrl(nextQuery);
-  }, [syncQueryToUrl]);
+  }, [setFilters, syncQueryToUrl]);
 
   const setScope = useCallback((scope) => {
     setFilters((prev) => ({ ...prev, scope, page: 1 }));
-  }, []);
+  }, [setFilters]);
 
   const setTitleType = useCallback((titleType) => {
     setFilters((prev) => ({ ...prev, titleType, page: 1 }));
-  }, []);
+  }, [setFilters]);
 
   const setTag = useCallback((tag) => {
     setFilters((prev) => ({ ...prev, tag, page: 1 }));
-  }, []);
+  }, [setFilters]);
 
   const toggleTag = useCallback((tag) => {
     setFilters((prev) => ({ ...prev, tag: prev.tag === tag ? '' : tag, page: 1 }));
-  }, []);
+  }, [setFilters]);
 
   const setPage = useCallback((page) => {
     setFilters((prev) => ({ ...prev, page }));
-  }, []);
+  }, [setFilters]);
 
   const setSortBy = useCallback((sortBy) => {
     setFilters((prev) => ({ ...prev, sortBy, page: 1 }));
-  }, []);
+  }, [setFilters]);
 
   const applyPreset = useCallback((preset) => {
     setFilters({
@@ -79,12 +71,12 @@ export function useDiscoverFilters() {
       sortBy: INITIAL_FILTERS.sortBy,
     });
     updateQuery(preset.query || '');
-  }, [updateQuery]);
+  }, [setFilters, updateQuery]);
 
   const resetAll = useCallback(() => {
     setFilters(INITIAL_FILTERS);
     updateQuery('');
-  }, [updateQuery]);
+  }, [setFilters, updateQuery]);
 
   return {
     query,

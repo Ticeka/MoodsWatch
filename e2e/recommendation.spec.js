@@ -226,6 +226,49 @@ test.describe('Recommendation — result sort', () => {
   });
 });
 
+test('home recommendations fill 12-card pages after hiding tracked titles', async ({ page }) => {
+  // The eight favorites derived from the watchlist are excluded before ranking.
+  const trackedCount = 398;
+  const titles = Array.from({ length: trackedCount + 25 }, (_, index) => ({
+    ...catalog[0],
+    id: index + 1,
+    slug: `comedy-${index + 1}`,
+    canonical_title: `Comedy ${index + 1}`,
+    avg_score: index < trackedCount ? 95 : 70,
+  }));
+  await page.addInitScript((count) => {
+    localStorage.setItem('moodtoon-profile-preferences', JSON.stringify({ prioritizeUnseen: false }));
+    localStorage.setItem('moodtoon-watchlist', JSON.stringify(
+      Array.from({ length: count }, (_, index) => ({ titleId: index + 1, status: 'planned' }))
+    ));
+  }, trackedCount);
+  await page.route('**/rest/v1/canonical_titles?*', (route) => {
+    const limit = new URL(route.request().url()).searchParams.get('limit');
+    return route.fulfill({ json: titles.slice(0, Number(limit ?? titles.length)) });
+  });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.reload();
+  await page.getByRole('group', { name: 'แนะนำตามอารมณ์' }).getByRole('button', { name: 'ตลก', exact: true }).click();
+
+  const results = page.getByRole('region', { name: 'คำแนะนำสำหรับคุณ' });
+  const cards = results.locator('.title-card');
+  const nextPage = results.getByRole('button', { name: 'ถัดไป', exact: true });
+  await expect(results.getByRole('status')).toHaveText('แสดง 12 จาก 25 เรื่อง');
+  await expect(cards).toHaveCount(12);
+  await expect(cards.first()).toHaveAttribute('href', '/title/comedy-399');
+
+  await nextPage.click();
+  await expect(cards.first()).toHaveAttribute('href', '/title/comedy-411');
+  await expect(cards).toHaveCount(12);
+
+  await nextPage.click();
+  await expect(results.getByRole('status')).toHaveText('แสดง 1 จาก 25 เรื่อง');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveAttribute('href', '/title/comedy-423');
+  await expect(nextPage).toBeDisabled();
+});
+
 test.describe('Recommendation — empty state', () => {
   test('an empty search stays visible and Edit filters returns to the current selection', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 680 });

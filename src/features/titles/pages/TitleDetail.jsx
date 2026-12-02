@@ -112,7 +112,6 @@ export function TitleDetail() {
   const isAdmin = user?.profile?.role === 'admin' || user?.profile?.role === 'editor';
 
   useEffect(() => {
-    window.scrollTo(0, 0);
     setTrailerModalOpen(false);
   }, [slug]);
 
