@@ -107,6 +107,10 @@ test('restores the Watchlist filters, loaded cards, and tab when going back', as
   await sort.selectOption('title');
   await expect(cards).toHaveCount(48);
   await page.getByRole('button', { name: 'Show 1 more', exact: true }).click();
+  await expect(page).toHaveURL(/status=planned&sort=title&page=2/);
+  await page.goBack();
+  await expect(cards).toHaveCount(48);
+  await page.goForward();
   await lastPlannedCard.click();
   await expect(detailTitle).toBeVisible();
 

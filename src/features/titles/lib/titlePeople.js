@@ -45,5 +45,7 @@ export function buildTitlePersonRouteId(person = {}, fallbackIndex = 0) {
 }
 
 export function matchesTitlePersonRouteId(person = {}, routeId = '', fallbackIndex = 0) {
-  return buildTitlePersonRouteId(person, fallbackIndex) === String(routeId || '').trim();
+  const expectedId = buildTitlePersonRouteId(person, fallbackIndex);
+  const normalizedRouteId = String(routeId || '').trim();
+  return expectedId === normalizedRouteId || decodeURIComponent(expectedId) === normalizedRouteId;
 }

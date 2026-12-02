@@ -13,6 +13,8 @@ import { TitleCard } from '@/shared/components/ui/Card';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useTheme } from '@/shared/contexts/ThemeContext';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { supabase } from '@/shared/lib/supabase';
 import {
   getTitleDisplayName,
@@ -58,13 +60,15 @@ export function Profile() {
   const initialName = profile.name || user?.user_metadata?.username || user?.email?.split('@')[0] || '';
   const initialAvatarUrl = profile.avatar_url || '';
 
-  const [activeTab, setActiveTab] = useState('overview');
+  const [requestedHiddenPage, setHiddenPage] = useUrlPage();
+  const [activeTab, setActiveTab] = useHistoryEntryState(
+    'profile.activeTab', () => (requestedHiddenPage > 1 ? 'settings' : 'overview')
+  );
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isRebuilding, setIsRebuilding] = useState(false);
-  const [hiddenPage, setHiddenPage] = useState(1);
   const [selectedHidden, setSelectedHidden] = useState([]);
   const [isBulkUnhiding, setIsBulkUnhiding] = useState(false);
   const [shareForm, setShareForm] = useState({
@@ -165,7 +169,7 @@ export function Profile() {
   const getTypeLabel = (typeId) => PROFILE_TYPE_LABELS[typeId]?.[language] || typeId;
 
   const hiddenPages = Math.max(1, Math.ceil(hiddenTitles.length / PAGE_SIZE));
-  useEffect(() => setHiddenPage((page) => Math.min(page, hiddenPages)), [hiddenPages]);
+  const hiddenPage = Math.min(requestedHiddenPage, hiddenPages);
   useEffect(() => setSelectedHidden((current) => current.filter((id) => hiddenTitleIds.includes(id))), [hiddenTitleIds]);
 
   const pagedHiddenTitles = useMemo(
@@ -1327,11 +1331,11 @@ export function Profile() {
                     </div>
                     {hiddenPages > 1 && (
                       <div className="profile-pagination">
-                        <Button variant="ghost" size="sm" onClick={() => setHiddenPage((page) => Math.max(1, page - 1))} disabled={hiddenPage <= 1}>
+                        <Button variant="ghost" size="sm" onClick={() => setHiddenPage(Math.max(1, hiddenPage - 1))} disabled={hiddenPage <= 1}>
                           {t('common.previous')}
                         </Button>
                         <span>{t('profile.pageIndicator', { page: hiddenPage, total: hiddenPages })}</span>
-                        <Button variant="ghost" size="sm" onClick={() => setHiddenPage((page) => Math.min(hiddenPages, page + 1))} disabled={hiddenPage >= hiddenPages}>
+                        <Button variant="ghost" size="sm" onClick={() => setHiddenPage(Math.min(hiddenPages, hiddenPage + 1))} disabled={hiddenPage >= hiddenPages}>
                           {t('common.next')}
                         </Button>
                       </div>

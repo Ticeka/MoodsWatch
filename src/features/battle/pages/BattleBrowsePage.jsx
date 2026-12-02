@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import toast from 'react-hot-toast';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { ChevronLeft, ChevronRight, Globe, Layers, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
   CHARACTER_ENTITY_TYPE,
@@ -65,18 +67,39 @@ export function BattleBrowsePage() {
   const { t } = useLanguage();
   const { hiddenTitleIds } = useHiddenTitles();
   const { showAdult } = useAgeGate();
-  const [publicDecks, setPublicDecks] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [hasMoreDecks, setHasMoreDecks] = useState(false);
-  const [error, setError] = useState('');
 
   // Filter/search/page state persisted in URL so browser back restores it
   const query = searchParams.get('q') || '';
   const typeFilter = searchParams.get('type') || 'all';
   const entityFilter = searchParams.get('entity') || 'all';
   const sortBy = searchParams.get('sort') || 'updated';
-  const page = Math.max(0, Number(searchParams.get('page') || '0'));
+  const [page, setPage] = useUrlPage(0);
+  const [batch, setBatch] = useUrlPage(1, 'batch');
+  const {
+    data, error, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError, isPending,
+  } = useInfiniteQuery({
+    queryKey: ['battle', 'browse-public-decks'],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam: offset }) => {
+      const limit = offset ? BROWSE_LOAD_MORE : BROWSE_INITIAL_FETCH;
+      const fetched = await fetchPublicBattleDecks({ limit: limit + 1, offset });
+      return {
+        decks: await enrichPublicDeckOwners(fetched.slice(0, limit)),
+        nextOffset: fetched.length > limit ? offset + limit : undefined,
+      };
+    },
+    getNextPageParam: (lastPage) => lastPage.nextOffset,
+  });
+  const loadedBatches = data?.pages.length ?? 0;
+  const needsMore = batch > loadedBatches && hasNextPage;
+  const hasMoreDecks = loadedBatches > batch || hasNextPage;
+  const isLoadingMore = isFetchingNextPage || (needsMore && !isFetchNextPageError);
+  const isLoading = isPending;
+  const loadError = !data && error ? error.message || t('battle.loadCatalogFailed') : '';
+  const publicDecks = useMemo(() => {
+    const decks = data?.pages.slice(0, batch).flatMap((result) => result.decks) ?? [];
+    return [...new Map(decks.map((deck) => [deck.id, deck])).values()];
+  }, [batch, data]);
 
   const updateParams = useCallback((updates) => {
     setSearchParams((prev) => {
@@ -94,62 +117,16 @@ export function BattleBrowsePage() {
   }, [setSearchParams]);
 
   useEffect(() => {
-    let cancelled = false;
+    if (needsMore && !isFetching && !isFetchNextPageError) void fetchNextPage();
+  }, [fetchNextPage, isFetching, isFetchNextPageError, needsMore]);
 
-    async function loadBrowseData() {
-      setIsLoading(true);
-      setError('');
-
-      try {
-        const fetched = await fetchPublicBattleDecks({
-          limit: BROWSE_INITIAL_FETCH + 1,
-          offset: 0,
-        });
-        if (cancelled) return;
-
-        const hasMore = fetched.length > BROWSE_INITIAL_FETCH;
-        const initial = hasMore ? fetched.slice(0, BROWSE_INITIAL_FETCH) : fetched;
-        const enriched = await enrichPublicDeckOwners(initial);
-        if (cancelled) return;
-
-        setPublicDecks(enriched);
-        setHasMoreDecks(hasMore);
-        setIsLoading(false);
-      } catch (loadError) {
-        if (cancelled) return;
-        setError(loadError?.message || t('battle.loadCatalogFailed'));
-        setIsLoading(false);
-      }
+  const handleLoadMoreDecks = () => {
+    if (needsMore && isFetchNextPageError) {
+      void fetchNextPage();
+    } else {
+      setBatch(batch + 1);
     }
-
-    void loadBrowseData();
-    return () => {
-      cancelled = true;
-    };
-  }, [t]);
-
-  const handleLoadMoreDecks = useCallback(async () => {
-    if (isLoadingMore || !hasMoreDecks) return;
-    setIsLoadingMore(true);
-    try {
-      const fetched = await fetchPublicBattleDecks({
-        limit: BROWSE_LOAD_MORE + 1,
-        offset: publicDecks.length,
-      });
-      const hasMore = fetched.length > BROWSE_LOAD_MORE;
-      const next = hasMore ? fetched.slice(0, BROWSE_LOAD_MORE) : fetched;
-      const enriched = await enrichPublicDeckOwners(next);
-      setPublicDecks((prev) => {
-        const seen = new Set(prev.map((deck) => deck.id));
-        return [...prev, ...enriched.filter((deck) => !seen.has(deck.id))];
-      });
-      setHasMoreDecks(hasMore);
-    } catch {
-      // keep current list on error
-    } finally {
-      setIsLoadingMore(false);
-    }
-  }, [hasMoreDecks, isLoadingMore, publicDecks.length]);
+  };
 
   const deckOptions = useMemo(() => ({
     hiddenTitleIds,
@@ -381,10 +358,10 @@ export function BattleBrowsePage() {
             ) : null}
           </div>
 
-          {error && !isLoading ? (
+          {loadError && !isLoading ? (
             <div className="glass-heavy battle-empty-state">
               <strong>{t('battle.browseLoadFailed')}</strong>
-              <p>{error}</p>
+              <p>{loadError}</p>
               <div className="battle-hero-actions">
                 <Button type="button" onClick={() => window.location.reload()}>
                   {t('common.retry')}
@@ -435,7 +412,7 @@ export function BattleBrowsePage() {
                     <button
                       type="button"
                       className="game-page-btn"
-                      onClick={() => updateParams({ page: Math.max(0, visiblePage - 1) === 0 ? null : Math.max(0, visiblePage - 1) })}
+                      onClick={() => setPage(Math.max(0, visiblePage - 1))}
                       disabled={visiblePage === 0}
                       aria-label={t('common.previous')}
                     >
@@ -447,7 +424,7 @@ export function BattleBrowsePage() {
                     <button
                       type="button"
                       className="game-page-btn"
-                      onClick={() => updateParams({ page: Math.min(totalPages - 1, visiblePage + 1) })}
+                      onClick={() => setPage(Math.min(totalPages - 1, visiblePage + 1))}
                       disabled={visiblePage >= totalPages - 1}
                       aria-label={t('common.next')}
                     >

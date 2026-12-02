@@ -20,6 +20,7 @@ import { Button } from '@/shared/components/ui/Button';
 import { SearchAutocomplete } from '@/shared/components/ui/SearchAutocomplete';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
+import { useUrlPage, useUrlParams, writeUrlPage } from '@/shared/hooks/useUrlPage';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { listTitles } from '@/features/discover/lib/recommend';
 import {
@@ -308,8 +309,9 @@ export function PartyTitleGuessBuilderPage() {
   const [characterError, setCharacterError] = useState('');
   const [cardSlots, setCardSlots] = useState(createEmptyCardSlots);
   const [activeSlotIndex, setActiveSlotIndex] = useState(0);
-  const [questionPage, setQuestionPage] = useState(1);
-  const [characterPage, setCharacterPage] = useState(1);
+  const [requestedQuestionPage, setQuestionPage] = useUrlPage(1, 'questionPage');
+  const [requestedCharacterPage, setCharacterPage] = useUrlPage(1, 'characterPage');
+  const [, updateDraftPageParams] = useUrlParams();
   const [editingQuestionId, setEditingQuestionId] = useState('');
   const [answerMode, setAnswerMode] = useState('catalog');
   const [manualAnswerTitle, setManualAnswerTitle] = useState('');
@@ -433,11 +435,13 @@ export function PartyTitleGuessBuilderPage() {
     [draftQuestions, editingQuestionId],
   );
   const questionTotalPages = Math.max(1, Math.ceil(draftQuestions.length / TITLE_GUESS_QUESTION_PAGE_SIZE));
+  const questionPage = Math.min(requestedQuestionPage, questionTotalPages);
   const pagedQuestions = useMemo(() => {
     const start = (questionPage - 1) * TITLE_GUESS_QUESTION_PAGE_SIZE;
     return draftQuestions.slice(start, start + TITLE_GUESS_QUESTION_PAGE_SIZE);
   }, [draftQuestions, questionPage]);
   const characterTotalPages = Math.max(1, Math.ceil(filteredCharacters.length / TITLE_GUESS_CHARACTER_PAGE_SIZE));
+  const characterPage = Math.min(requestedCharacterPage, characterTotalPages);
   const pagedCharacters = useMemo(() => {
     const start = (characterPage - 1) * TITLE_GUESS_CHARACTER_PAGE_SIZE;
     return filteredCharacters.slice(start, start + TITLE_GUESS_CHARACTER_PAGE_SIZE);
@@ -466,7 +470,6 @@ export function PartyTitleGuessBuilderPage() {
     setCharacterError('');
     setCardSlots(createEmptyCardSlots());
     setActiveSlotIndex(0);
-    setCharacterPage(1);
     setEditingQuestionId('');
     setUploadingSlotIndexes([]);
     setSearchOpen(false);
@@ -501,22 +504,23 @@ export function PartyTitleGuessBuilderPage() {
       setCharacterFilter(String(draft.characterFilter || ''));
       setCardSlots(restoredCardSlots);
       setActiveSlotIndex(restoredActiveSlotIndex);
-      setQuestionPage(Math.max(1, Number(draft.questionPage || 1)));
-      setCharacterPage(Math.max(1, Number(draft.characterPage || 1)));
+      updateDraftPageParams((params) => {
+        if (!params.has('questionPage')) writeUrlPage(params, Number(draft.questionPage), 1, 'questionPage');
+        if (!params.has('characterPage')) writeUrlPage(params, Number(draft.characterPage), 1, 'characterPage');
+      }, { replace: true });
 
       pendingComposerRestoreRef.current = restoredSelectedTitle
         ? {
           titleId: Number(restoredSelectedTitle.id || 0),
           cardSlots: restoredCardSlots,
           activeSlotIndex: restoredActiveSlotIndex,
-          characterPage: Math.max(1, Number(draft.characterPage || 1)),
           characterFilter: String(draft.characterFilter || ''),
         }
         : null;
     }
 
     draftHydratedRef.current = true;
-  }, [titleGuessDraftStorageKey]);
+  }, [titleGuessDraftStorageKey, updateDraftPageParams]);
 
   useEffect(() => {
     if (!editSetId) {
@@ -599,21 +603,8 @@ export function PartyTitleGuessBuilderPage() {
   ]);
 
   useEffect(() => {
-    setQuestionPage((current) => Math.min(current, Math.max(1, Math.ceil(draftQuestions.length / TITLE_GUESS_QUESTION_PAGE_SIZE))));
-  }, [draftQuestions.length]);
-
-  useEffect(() => {
-    setCharacterPage(1);
     setCharacterRoleFilter('all');
   }, [selectedTitle?.id]);
-
-  useEffect(() => {
-    setCharacterPage(1);
-  }, [characterFilter]);
-
-  useEffect(() => {
-    setCharacterPage((current) => Math.min(current, Math.max(1, Math.ceil(filteredCharacters.length / TITLE_GUESS_CHARACTER_PAGE_SIZE))));
-  }, [filteredCharacters.length]);
 
   useEffect(() => {
     if (normalizedTitleQuery.length < 2) {
@@ -760,7 +751,6 @@ export function PartyTitleGuessBuilderPage() {
               ? getNextOpenSlotIndex(restoredSlots, restoredActiveSlotIndex)
               : restoredActiveSlotIndex
           );
-          setCharacterPage(Math.max(1, Number(pendingComposerRestore?.characterPage || 1)));
           setCharacterFilter(String(pendingComposerRestore?.characterFilter || ''));
           pendingComposerRestoreRef.current = null;
           return;
@@ -768,7 +758,6 @@ export function PartyTitleGuessBuilderPage() {
 
         setCardSlots(createEmptyCardSlots());
         setActiveSlotIndex(0);
-        setCharacterPage(1);
       })
       .catch(() => {
         if (!ignore) {
@@ -835,7 +824,8 @@ export function PartyTitleGuessBuilderPage() {
     setTitleQuery(getTitleGuessBuilderDisplayTitle(title));
     setSearchOpen(false);
     setHighlightedIndex(-1);
-  }, []);
+    setCharacterPage(1, { replace: true });
+  }, [setCharacterPage]);
 
   const updateCustomSlot = useCallback((slotIndex, patch = {}) => {
     setCardSlots((current) => current.map((slot, index) => {
@@ -947,6 +937,7 @@ export function PartyTitleGuessBuilderPage() {
   }, []);
 
   const handleEditQuestion = useCallback((question) => {
+    setCharacterPage(1, { replace: true });
     const restoredSlots = normalizeTitleGuessCardSlots(
       (Array.isArray(question.clues) ? question.clues : [])
         .slice(0, TITLE_GUESS_SLOT_COUNT)
@@ -980,7 +971,6 @@ export function PartyTitleGuessBuilderPage() {
       titleId: Number(question.answerTitleId || 0),
       cardSlots: restoredSlots,
       activeSlotIndex: restoredSlots.findIndex((item) => !item) >= 0 ? restoredSlots.findIndex((item) => !item) : 0,
-      characterPage: 1,
       characterFilter: '',
     };
 
@@ -999,7 +989,7 @@ export function PartyTitleGuessBuilderPage() {
     setCharacterFilter('');
     setSearchOpen(false);
     setHighlightedIndex(-1);
-  }, []);
+  }, [setCharacterPage]);
 
   const handleAddQuestion = useCallback(() => {
     const answerTitleValue = answerMode === 'custom'
@@ -1068,12 +1058,13 @@ export function PartyTitleGuessBuilderPage() {
         }
     ));
     resetComposer();
+    setCharacterPage(1, { replace: true });
     toast.success(
       editingQuestionId
         ? pick('อัปเดตคำถามเรียบร้อยแล้ว', 'Question updated.')
         : pick('เพิ่มคำถามเข้า set แล้ว', 'Question added to the set.')
     );
-  }, [answerMode, cardSlots, currentAnswerIdentity, draftQuestions, editingQuestionId, manualAnswerTitle, pick, resetComposer, selectedTitle]);
+  }, [answerMode, cardSlots, currentAnswerIdentity, draftQuestions, editingQuestionId, manualAnswerTitle, pick, resetComposer, selectedTitle, setCharacterPage]);
 
   const handleSave = useCallback(async () => {
     if (!user?.id) {
@@ -1306,6 +1297,7 @@ export function PartyTitleGuessBuilderPage() {
                             setDraftQuestions((current) => current.filter((item) => item.id !== question.id));
                             if (String(editingQuestionId || '') === String(question.id || '')) {
                               resetComposer();
+                              setCharacterPage(1, { replace: true });
                             }
                           }}
                           icon={<Trash2 size={16} />}
@@ -1321,7 +1313,7 @@ export function PartyTitleGuessBuilderPage() {
                       <button
                         type="button"
                         className="pt-page-btn"
-                        onClick={() => setQuestionPage((current) => Math.max(1, current - 1))}
+                        onClick={() => setQuestionPage(Math.max(1, questionPage - 1))}
                         disabled={questionPage === 1}
                         aria-label={pick('หน้าก่อนหน้าของคำถาม', 'Previous questions page')}
                       >
@@ -1344,7 +1336,7 @@ export function PartyTitleGuessBuilderPage() {
                       <button
                         type="button"
                         className="pt-page-btn"
-                        onClick={() => setQuestionPage((current) => Math.min(questionTotalPages, current + 1))}
+                        onClick={() => setQuestionPage(Math.min(questionTotalPages, questionPage + 1))}
                         disabled={questionPage === questionTotalPages}
                         aria-label={pick('หน้าถัดไปของคำถาม', 'Next questions page')}
                       >
@@ -1775,7 +1767,10 @@ export function PartyTitleGuessBuilderPage() {
                 <input
                   type="search"
                   value={characterFilter}
-                  onChange={(event) => setCharacterFilter(event.target.value)}
+                  onChange={(event) => {
+                    setCharacterFilter(event.target.value);
+                    setCharacterPage(1, { replace: true });
+                  }}
                   placeholder={pick('ค้นหาจากชื่อตัวละคร', 'Filter by character name')}
                   disabled={!selectedTitle || characterLoading || characterPool.length === 0}
                 />
@@ -1793,7 +1788,7 @@ export function PartyTitleGuessBuilderPage() {
                       key={role.id}
                       type="button"
                       className={`party-title-guess-builder-role-btn${characterRoleFilter === role.id ? ' is-active' : ''}`}
-                      onClick={() => { setCharacterRoleFilter(role.id); setCharacterPage(1); }}
+                      onClick={() => { setCharacterRoleFilter(role.id); setCharacterPage(1, { replace: true }); }}
                     >
                       {role.label}
                     </button>
@@ -1869,7 +1864,7 @@ export function PartyTitleGuessBuilderPage() {
                       <button
                         type="button"
                         className="pt-page-btn"
-                        onClick={() => setCharacterPage((current) => Math.max(1, current - 1))}
+                        onClick={() => setCharacterPage(Math.max(1, characterPage - 1))}
                         disabled={characterPage === 1}
                         aria-label={pick('หน้าก่อนหน้าของตัวละคร', 'Previous characters page')}
                       >
@@ -1892,7 +1887,7 @@ export function PartyTitleGuessBuilderPage() {
                       <button
                         type="button"
                         className="pt-page-btn"
-                        onClick={() => setCharacterPage((current) => Math.min(characterTotalPages, current + 1))}
+                        onClick={() => setCharacterPage(Math.min(characterTotalPages, characterPage + 1))}
                         disabled={characterPage === characterTotalPages}
                         aria-label={pick('หน้าถัดไปของตัวละคร', 'Next characters page')}
                       >

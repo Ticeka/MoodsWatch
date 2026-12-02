@@ -245,7 +245,13 @@ export function BattleDeckDetailPage() {
 
       {/* Back */}
       <div className="bdd-topbar container">
-        <button className="bdd-back" onClick={() => navigate(-1)}>
+        <button className="bdd-back" onClick={() => {
+          if (window.history.state?.idx > 0) {
+            navigate(-1);
+          } else {
+            navigate('/battle/browse', { replace: true });
+          }
+        }}>
           <ArrowLeft size={16} /> {pick('ย้อนกลับ', 'Back')}
         </button>
       </div>

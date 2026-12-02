@@ -147,7 +147,7 @@ test.describe('Recommendation — trending section always shows', () => {
     await page.goto('/');
     const trending = page.locator('.trending-section');
     await expect(trending.getByText('ไม่มีเรื่องมาแรงให้แสดงตอนนี้')).toBeVisible();
-    await expect(trending.getByRole('link', { name: 'ไปที่ Discover' })).toHaveAttribute('href', '/discover');
+    await expect(trending.getByRole('link', { name: 'ไปที่หน้าค้นหา' })).toHaveAttribute('href', '/discover');
   });
 });
 

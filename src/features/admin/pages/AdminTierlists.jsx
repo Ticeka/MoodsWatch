@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage, useUrlParams } from '@/shared/hooks/useUrlPage';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -171,11 +173,12 @@ export function AdminTierlists() {
   const locale = language === 'th' ? 'th-TH' : 'en-US';
   const isAdmin = user?.profile?.role === 'admin';
 
-  const [activeTab, setActiveTab] = useState('templates');
+  const [searchParams, updateParams] = useUrlParams();
+  const activeTab = searchParams.get('tab') === 'lists' ? 'lists' : 'templates';
   const [selectedId, setSelectedId] = useState('');
   const [isActing, setIsActing] = useState(false);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [filters, setFilters] = useState({
+  const [requestedPage, setCurrentPage] = useUrlPage();
+  const [filters, setFilters] = useHistoryEntryState('admin.tierlists.filters', {
     searchTerm: '',
     visibility: 'all',
     entityType: 'all',
@@ -386,20 +389,11 @@ export function AdminTierlists() {
   }, [filters, records]);
 
   const totalPages = Math.max(1, Math.ceil(visibleRecords.length / PAGE_SIZE));
+  const currentPage = Math.min(requestedPage, totalPages);
   const pagedRecords = useMemo(() => {
     const from = (currentPage - 1) * PAGE_SIZE;
     return visibleRecords.slice(from, from + PAGE_SIZE);
   }, [currentPage, visibleRecords]);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [activeTab, filters]);
 
   useEffect(() => {
     if (!pagedRecords.length) {
@@ -412,7 +406,22 @@ export function AdminTierlists() {
     }
   }, [pagedRecords, selectedId]);
 
+  const changeTab = (tab) => {
+    if (tab === activeTab) return;
+    updateParams((params) => {
+      params.delete('page');
+      if (tab === 'templates') params.delete('tab');
+      else params.set('tab', tab);
+    });
+  };
+
+  const changeFilter = (key, value) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setCurrentPage(1, { replace: true });
+  };
+
   const resetFilters = () => {
+    setCurrentPage(1, { replace: true });
     setFilters({
       searchTerm: '',
       visibility: 'all',
@@ -592,11 +601,11 @@ export function AdminTierlists() {
         </div>
 
         <div className="admin-chip-grid" style={{ marginBottom: 'var(--space-5)' }}>
-          <button type="button" className={`admin-filter-chip ${activeTab === 'templates' ? 'active' : ''}`} onClick={() => setActiveTab('templates')}>
+          <button type="button" className={`admin-filter-chip ${activeTab === 'templates' ? 'active' : ''}`} onClick={() => changeTab('templates')}>
             <LayoutTemplate size={16} />
             {pick('เทมเพลต', 'Templates')}
           </button>
-          <button type="button" className={`admin-filter-chip ${activeTab === 'lists' ? 'active' : ''}`} onClick={() => setActiveTab('lists')}>
+          <button type="button" className={`admin-filter-chip ${activeTab === 'lists' ? 'active' : ''}`} onClick={() => changeTab('lists')}>
             <ListOrdered size={16} />
             {pick('ลิสต์', 'Lists')}
           </button>
@@ -610,27 +619,27 @@ export function AdminTierlists() {
               className="form-input"
               value={filters.searchTerm}
               placeholder={pick('ค้นหาจากชื่อ, owner, category, id', 'Search by title, owner, category, or id')}
-              onChange={(event) => setFilters((current) => ({ ...current, searchTerm: event.target.value }))}
+              onChange={(event) => changeFilter('searchTerm', event.target.value)}
             />
           </label>
-          <SortSelect value={filters.visibility} onChange={(value) => setFilters((current) => ({ ...current, visibility: value }))} label={pick('สถานะการมองเห็น', 'Visibility')} className="results-sorter">
+          <SortSelect value={filters.visibility} onChange={(value) => changeFilter('visibility', value)} label={pick('สถานะการมองเห็น', 'Visibility')} className="results-sorter">
             <option value="all">{pick('ทั้งหมด', 'All')}</option>
             <option value="public">{pick('สาธารณะ', 'Public')}</option>
             <option value="private">{pick('ส่วนตัว', 'Private')}</option>
             {activeTab === 'templates' ? <option value="system">{pick('ของระบบ', 'System')}</option> : null}
           </SortSelect>
-          <SortSelect value={filters.entityType} onChange={(value) => setFilters((current) => ({ ...current, entityType: value }))} label={pick('ชนิดข้อมูล', 'Entity Type')} className="results-sorter">
+          <SortSelect value={filters.entityType} onChange={(value) => changeFilter('entityType', value)} label={pick('ชนิดข้อมูล', 'Entity Type')} className="results-sorter">
             <option value="all">{pick('ทุกชนิด', 'All types')}</option>
             <option value={TITLE_ENTITY_TYPE}>{pick('เรื่อง', 'Title')}</option>
             <option value={CHARACTER_ENTITY_TYPE}>{pick('ตัวละคร', 'Character')}</option>
             <option value={THEME_SONG_ENTITY_TYPE}>{pick('เพลง', 'Theme Song')}</option>
           </SortSelect>
-          <SortSelect value={filters.issueState} onChange={(value) => setFilters((current) => ({ ...current, issueState: value }))} label={pick('สถานะปัญหา', 'Issue State')} className="results-sorter">
+          <SortSelect value={filters.issueState} onChange={(value) => changeFilter('issueState', value)} label={pick('สถานะปัญหา', 'Issue State')} className="results-sorter">
             <option value="all">{pick('ทั้งหมด', 'All')}</option>
             <option value="issues">{pick('มีปัญหา', 'Issues only')}</option>
             <option value="clean">{pick('ปกติ', 'Healthy only')}</option>
           </SortSelect>
-          <SortSelect value={filters.sortBy} onChange={(value) => setFilters((current) => ({ ...current, sortBy: value }))} label={pick('เรียงตาม', 'Sort by')} className="results-sorter">
+          <SortSelect value={filters.sortBy} onChange={(value) => changeFilter('sortBy', value)} label={pick('เรียงตาม', 'Sort by')} className="results-sorter">
             <option value="updated">{pick('อัปเดตล่าสุด', 'Recently updated')}</option>
             <option value="created">{pick('สร้างล่าสุด', 'Recently created')}</option>
             <option value="engagement">{pick('ยอดเล่น', 'Plays')}</option>
@@ -702,13 +711,13 @@ export function AdminTierlists() {
 
               {totalPages > 1 ? (
                 <div className="admin-pagination">
-                  <button className="action-btn" disabled={currentPage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>
+                  <button className="action-btn" disabled={currentPage <= 1} onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}>
                     {pick('ก่อนหน้า', 'Previous')}
                   </button>
                   <span className="admin-list-summary">
                     {pick(`หน้า ${currentPage} / ${totalPages}`, `Page ${currentPage} / ${totalPages}`)}
                   </span>
-                  <button className="action-btn" disabled={currentPage >= totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}>
+                  <button className="action-btn" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}>
                     {pick('ถัดไป', 'Next')}
                   </button>
                 </div>

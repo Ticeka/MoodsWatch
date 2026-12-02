@@ -1,9 +1,10 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
-import { getMoodOptionsForAgeGate } from '@/shared/data/moods';
+import { getMoodOptionsForAgeGate, TIME_OPTIONS } from '@/shared/data/moods';
 import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
-import { sortTitlesCollection } from '@/shared/lib/titleSorting';
+import { readUrlPage, useUrlParams, writeUrlPage } from '@/shared/hooks/useUrlPage';
+import { sortTitlesCollection, TITLE_SORT_OPTIONS } from '@/shared/lib/titleSorting';
 import { filterTitlesForAgeGate } from '@/shared/lib/ageGate';
 import { fetchPublishedHomepageBlocks } from '@/features/titles/api/homepageApi';
 import {
@@ -28,6 +29,21 @@ const RESULTS_PAGE_SIZE = 12;
 const RECOMMEND_LIMIT = 400;
 const INITIAL_RECOMMENDATION = { status: 'idle', results: [] };
 
+function readType(params) {
+  const type = params.get('type');
+  return RECOMMENDATION_TYPE_OPTIONS.includes(type) ? type : 'all';
+}
+
+function readTimeOption(params) {
+  const status = params.get('status');
+  return TIME_OPTIONS.some((option) => option.id === status) ? status : null;
+}
+
+function sameFilters(left, right) {
+  return left && right && left.type === right.type && left.timeOption === right.timeOption
+    && left.showAdult === right.showAdult && left.moods.join(',') === right.moods.join(',');
+}
+
 export function useHomeDiscovery({
   watchlist,
   favoriteTitleIds,
@@ -38,12 +54,13 @@ export function useHomeDiscovery({
 }) {
   const { user } = useAuth();
   const { key: entryKey } = useLocation();
+  const [params, updateParams] = useUrlParams();
   const recommendationScope = `${user?.id || 'guest'}:${showAdult}`;
   const requestScope = `${entryKey}:${recommendationScope}`;
   const hideSeenByDefault = !showAdult && prefs.hideSeenByDefault;
-  const [moods, setMoods] = useHistoryEntryState('home.moods', []);
-  const [timeOption, setTimeOption] = useHistoryEntryState('home.timeOption', null);
-  const [type, setType] = useHistoryEntryState('home.type', 'all');
+  const [moods, setMoods] = useHistoryEntryState('home.moods', () => [...new Set(params.getAll('mood'))].slice(0, 3));
+  const [timeOption, setTimeOption] = useHistoryEntryState('home.timeOption', () => readTimeOption(params));
+  const [type, setType] = useHistoryEntryState('home.type', () => readType(params));
   const [recommendation, setRecommendation] = useHistoryEntryState(
     `home.recommendation:${recommendationScope}`, INITIAL_RECOMMENDATION
   );
@@ -53,17 +70,18 @@ export function useHomeDiscovery({
   const [trending, setTrending] = useState([]);
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [hideSeenSelection, setHideSeenSelection] = useHistoryEntryState('home.hideSeen', null);
-  const [resultsPage, setResultsPage] = useHistoryEntryState(`home.resultsPage:${recommendationScope}`, 1);
+  const requestedPage = readUrlPage(params);
   const [editorialBlocks, setEditorialBlocks] = useState([]);
   const [refreshToken, setRefreshToken] = useState(0);
-  const [resultSortBy, setResultSortBy] = useHistoryEntryState('home.resultSortBy', 'match');
+  const sortParam = params.get('sort');
+  const resultSortBy = TITLE_SORT_OPTIONS.some((option) => option.id === sortParam) ? sortParam : 'match';
   const [trendingSortBy, setTrendingSortBy] = useHistoryEntryState('home.trendingSortBy', 'popularity');
   const resultsSectionRef = useRef(null);
   const recommendRequestRef = useRef(null);
   const pendingScrollRef = useRef(false);
+  const submittedEntryRef = useRef(null);
+  const pendingPageScrollRef = useRef(false);
   const catalogWarmedRef = useRef(false);
-  const { status: recommendationStatus, results, appliedFilters } = recommendation;
-  const isLoading = recommendationStatus === 'loading';
   const hideSeen = hideSeenSelection?.scope === recommendationScope && hideSeenSelection.defaultValue === hideSeenByDefault
     ? hideSeenSelection.value
     : hideSeenByDefault;
@@ -104,6 +122,21 @@ export function useHomeDiscovery({
     () => new Set(visibleMoods.map((mood) => mood.id)),
     [visibleMoods]
   );
+  const requestedFilters = useMemo(() => {
+    if (!showAdult && !params.has('recommend') && !params.has('page')) return null;
+    return {
+      type: showAdult ? 'all' : readType(params),
+      moods: [...new Set(params.getAll('mood'))].filter((moodId) => visibleMoodIds.has(moodId)).slice(0, 3),
+      timeOption: readTimeOption(params),
+      showAdult,
+    };
+  }, [params, showAdult, visibleMoodIds]);
+  const filtersMatch = sameFilters(recommendation.appliedFilters, requestedFilters);
+  const { status: recommendationStatus, results } = filtersMatch
+    ? recommendation
+    : requestedFilters ? { ...INITIAL_RECOMMENDATION, status: 'loading' } : INITIAL_RECOMMENDATION;
+  const isLoading = recommendationStatus === 'loading';
+  const appliedFilters = requestedFilters;
   const selectedVisibleMoods = useMemo(
     () => moods.filter((moodId) => visibleMoodIds.has(moodId)),
     [moods, visibleMoodIds]
@@ -142,15 +175,9 @@ export function useHomeDiscovery({
     [recommendationState]
   );
 
-  const runRecommendation = useCallback(async (filters, { scrollToResults = true } = {}) => {
+  const runRecommendation = useCallback(async (requestFilters, scrollToResults = true) => {
     const request = { scope: requestScope };
     recommendRequestRef.current = request;
-    const requestFilters = {
-      type: showAdult ? 'all' : filters.type,
-      moods: filters.moods.filter((moodId) => visibleMoodIds.has(moodId)),
-      timeOption: filters.timeOption,
-      showAdult,
-    };
     pendingScrollRef.current = scrollToResults;
     setRecommendation({ status: 'loading', results: [], appliedFilters: requestFilters });
     try {
@@ -167,7 +194,6 @@ export function useHomeDiscovery({
       if (request !== recommendRequestRef.current) return;
       startTransition(() => {
         setRecommendation({ status: 'success', results: recs, appliedFilters: requestFilters });
-        setResultsPage(1);
       });
     } catch (err) {
       if (request !== recommendRequestRef.current) return;
@@ -180,25 +206,41 @@ export function useHomeDiscovery({
     hiddenFromRecommendationIds,
     requestScope,
     setRecommendation,
-    setResultsPage,
     showAdult,
-    visibleMoodIds,
     watchlist,
   ]);
 
-  const handleRecommend = useCallback((options) => (
-    runRecommendation({ type, moods: effectiveMoodFilters, timeOption }, options)
-  ), [effectiveMoodFilters, runRecommendation, timeOption, type]);
+  const submitRecommendation = useCallback((filters) => {
+    const changed = updateParams((next) => {
+      next.set('recommend', '1');
+      next.delete('mood');
+      for (const mood of filters.moods) next.append('mood', mood);
+      if (filters.type !== 'all') next.set('type', filters.type);
+      else next.delete('type');
+      if (filters.timeOption) next.set('status', filters.timeOption);
+      else next.delete('status');
+      writeUrlPage(next, 1);
+    });
+    if (changed) {
+      submittedEntryRef.current = entryKey;
+    } else if (requestedFilters) {
+      runRecommendation(requestedFilters);
+    }
+  }, [entryKey, requestedFilters, runRecommendation, updateParams]);
+
+  const handleRecommend = useCallback(() => {
+    submitRecommendation({ type: showAdult ? 'all' : type, moods: effectiveMoodFilters, timeOption });
+  }, [effectiveMoodFilters, showAdult, submitRecommendation, timeOption, type]);
 
   const handleQuickMood = useCallback((moodId) => {
     if (!visibleMoodIds.has(moodId)) return;
     setMoods([moodId]);
-    return runRecommendation({ type, moods: [moodId], timeOption });
-  }, [runRecommendation, setMoods, timeOption, type, visibleMoodIds]);
+    submitRecommendation({ type: showAdult ? 'all' : type, moods: [moodId], timeOption });
+  }, [setMoods, showAdult, submitRecommendation, timeOption, type, visibleMoodIds]);
 
   const handleRefresh = useCallback(() => {
-    if (appliedFilters) return runRecommendation(appliedFilters);
-  }, [appliedFilters, runRecommendation]);
+    if (appliedFilters) submitRecommendation(appliedFilters);
+  }, [appliedFilters, submitRecommendation]);
 
   const handleRandomPick = useCallback(async () => {
     setIsRandomLoading(true);
@@ -252,6 +294,7 @@ export function useHomeDiscovery({
     () => Math.max(1, Math.ceil(displayResults.length / RESULTS_PAGE_SIZE)),
     [displayResults.length]
   );
+  const resultsPage = Math.min(requestedPage, resultsTotalPages);
   const pagedResults = useMemo(
     () => displayResults.slice((resultsPage - 1) * RESULTS_PAGE_SIZE, resultsPage * RESULTS_PAGE_SIZE),
     [displayResults, resultsPage]
@@ -338,18 +381,17 @@ export function useHomeDiscovery({
   }, []);
 
   useEffect(() => {
-    if (recommendRequestRef.current?.scope === requestScope) return;
-    recommendRequestRef.current = null;
-    if (recommendationStatus === 'loading') {
-      runRecommendation(appliedFilters, { scrollToResults: false });
-    } else if (showAdult && recommendationStatus === 'idle') {
-      handleRecommend({ scrollToResults: false });
-    }
-  }, [appliedFilters, handleRecommend, recommendationStatus, requestScope, runRecommendation, showAdult]);
+    if (!requestedFilters || recommendRequestRef.current?.scope === requestScope) return;
+    const submitted = submittedEntryRef.current !== null && submittedEntryRef.current !== entryKey;
+    if (submitted) submittedEntryRef.current = null;
+    if (submitted || recommendationStatus === 'loading') runRecommendation(requestedFilters, submitted);
+  }, [entryKey, recommendationStatus, requestScope, requestedFilters, runRecommendation]);
 
   useEffect(() => {
-    setResultsPage((currentPage) => Math.min(currentPage, Math.max(1, Math.ceil(displayResults.length / RESULTS_PAGE_SIZE))));
-  }, [displayResults.length, setResultsPage]);
+    if (recommendationStatus === 'success' && requestedPage > resultsTotalPages) {
+      updateParams((next) => writeUrlPage(next, resultsTotalPages), { replace: true });
+    }
+  }, [recommendationStatus, requestedPage, resultsTotalPages, updateParams]);
 
   useEffect(() => {
     document.documentElement.classList.add('home-scroll-snap');
@@ -369,16 +411,23 @@ export function useHomeDiscovery({
   }, []);
 
   useEffect(() => {
-    if (pendingScrollRef.current) {
+    if (pendingScrollRef.current || pendingPageScrollRef.current) {
       pendingScrollRef.current = false;
+      pendingPageScrollRef.current = false;
       scrollToResultsSection();
     }
-  }, [recommendation, scrollToResultsSection]);
+  }, [entryKey, recommendation, scrollToResultsSection]);
 
   const handleResultsPageChange = useCallback((nextPage) => {
-    setResultsPage(nextPage);
-    window.requestAnimationFrame(scrollToResultsSection);
-  }, [scrollToResultsSection, setResultsPage]);
+    pendingPageScrollRef.current = updateParams((next) => writeUrlPage(next, nextPage));
+  }, [updateParams]);
+
+  const setResultSortBy = useCallback((sort) => {
+    updateParams((next) => {
+      if (sort === 'match') next.delete('sort');
+      else next.set('sort', sort);
+    });
+  }, [updateParams]);
 
   const handleTypeChange = useCallback((nextType) => {
     ensureCatalogWarm();

@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage, useUrlParams } from '@/shared/hooks/useUrlPage';
 import { ExternalLink, Pencil, Plus, Trash2, X, Check, ChevronDown } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
@@ -163,14 +165,16 @@ function QuickAddRow({ title, onAdded, t }) {
 
 export function AdminLinks() {
   const { t } = useLanguage();
-  const [activeTab, setActiveTab] = useState('links');
+  const [searchParams, updateParams] = useUrlParams();
+  const activeTab = searchParams.get('tab') === 'nolinks' ? 'nolinks' : 'links';
 
   const [links, setLinks] = useState([]);
   const [linksTotal, setLinksTotal] = useState(0);
   const [linksLoading, setLinksLoading] = useState(true);
-  const [linksPage, setLinksPage] = useState(1);
-  const [searchTitle, setSearchTitle] = useState('');
-  const [filterPlatform, setFilterPlatform] = useState('all');
+  const [linksPage, setLinksPage] = useUrlPage();
+  const linksRequest = useRef(0);
+  const [searchTitle, setSearchTitle] = useHistoryEntryState('admin.links.search', '');
+  const [filterPlatform, setFilterPlatform] = useHistoryEntryState('admin.links.platform', 'all');
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({ platform_name: '', url: '', region_code: '' });
   const [showAddForm, setShowAddForm] = useState(false);
@@ -181,9 +185,10 @@ export function AdminLinks() {
   const [noLinkTitles, setNoLinkTitles] = useState([]);
   const [noLinkTotal, setNoLinkTotal] = useState(0);
   const [noLinkLoading, setNoLinkLoading] = useState(false);
-  const [noLinkPage, setNoLinkPage] = useState(1);
-  const [noLinkSearch, setNoLinkSearch] = useState('');
-  const [noLinkType, setNoLinkType] = useState('all');
+  const [noLinkPage, setNoLinkPage] = useUrlPage(1, 'missingPage');
+  const noLinksRequest = useRef(0);
+  const [noLinkSearch, setNoLinkSearch] = useHistoryEntryState('admin.links.missingSearch', '');
+  const [noLinkType, setNoLinkType] = useHistoryEntryState('admin.links.missingType', 'all');
   const debouncedSearchTitle = useDebouncedValue(searchTitle, 300);
   const debouncedNoLinkSearch = useDebouncedValue(noLinkSearch, 300);
 
@@ -191,6 +196,7 @@ export function AdminLinks() {
   const noLinkTotalPages = Math.max(1, Math.ceil(noLinkTotal / PAGE_SIZE));
 
   const fetchLinks = useCallback(async () => {
+    const request = ++linksRequest.current;
     setLinksLoading(true);
     try {
       const { data, error } = await supabase.rpc('admin_get_title_links', {
@@ -199,7 +205,12 @@ export function AdminLinks() {
         p_page: linksPage,
         p_page_size: PAGE_SIZE,
       });
+      if (request !== linksRequest.current) return;
       if (error) throw error;
+      if (!data?.length && linksPage > 1) {
+        setLinksPage(1, { replace: true });
+        return;
+      }
 
       const mappedLinks = (data || []).map((row) => ({
         id: row.id,
@@ -219,13 +230,14 @@ export function AdminLinks() {
       setLinks(mappedLinks);
       setLinksTotal(Number(data?.[0]?.total_count || 0));
     } catch (error) {
-      toast.error(error.message || t('admin.links.loadFailed'));
+      if (request === linksRequest.current) toast.error(error.message || t('admin.links.loadFailed'));
     } finally {
-      setLinksLoading(false);
+      if (request === linksRequest.current) setLinksLoading(false);
     }
-  }, [debouncedSearchTitle, filterPlatform, linksPage, t]);
+  }, [debouncedSearchTitle, filterPlatform, linksPage, setLinksPage, t]);
 
   const fetchNoLinks = useCallback(async () => {
+    const request = ++noLinksRequest.current;
     setNoLinkLoading(true);
     try {
       const { data, error } = await supabase.rpc('admin_get_titles_without_links', {
@@ -234,7 +246,12 @@ export function AdminLinks() {
         p_page: noLinkPage,
         p_page_size: PAGE_SIZE,
       });
+      if (request !== noLinksRequest.current) return;
       if (error) throw error;
+      if (!data?.length && noLinkPage > 1) {
+        setNoLinkPage(1, { replace: true });
+        return;
+      }
       setNoLinkTitles((data || []).map((row) => ({
         id: row.id,
         canonical_title: row.canonical_title,
@@ -244,16 +261,30 @@ export function AdminLinks() {
       })));
       setNoLinkTotal(Number(data?.[0]?.total_count || 0));
     } catch (error) {
-      toast.error(error.message || t('admin.links.loadFailed'));
+      if (request === noLinksRequest.current) toast.error(error.message || t('admin.links.loadFailed'));
     } finally {
-      setNoLinkLoading(false);
+      if (request === noLinksRequest.current) setNoLinkLoading(false);
     }
-  }, [debouncedNoLinkSearch, noLinkPage, noLinkType, t]);
+  }, [debouncedNoLinkSearch, noLinkPage, noLinkType, setNoLinkPage, t]);
 
-  useEffect(() => { if (activeTab === 'links') fetchLinks(); }, [activeTab, fetchLinks]);
-  useEffect(() => { if (activeTab === 'nolinks') fetchNoLinks(); }, [activeTab, fetchNoLinks]);
-  useEffect(() => { setLinksPage(1); }, [debouncedSearchTitle, filterPlatform]);
-  useEffect(() => { setNoLinkPage(1); }, [debouncedNoLinkSearch, noLinkType]);
+  useEffect(() => {
+    if (activeTab !== 'links') return undefined;
+    fetchLinks();
+    return () => { linksRequest.current += 1; };
+  }, [activeTab, fetchLinks]);
+  useEffect(() => {
+    if (activeTab !== 'nolinks') return undefined;
+    fetchNoLinks();
+    return () => { noLinksRequest.current += 1; };
+  }, [activeTab, fetchNoLinks]);
+
+  const changeTab = (tab) => {
+    if (tab === activeTab) return;
+    updateParams((params) => {
+      if (tab === 'links') params.delete('tab');
+      else params.set('tab', tab);
+    });
+  };
 
   useEffect(() => {
     if (!addForm.titleSearch.trim() || addForm.titleId) {
@@ -361,7 +392,7 @@ export function AdminLinks() {
           <button
             key={tab.key}
             type="button"
-            onClick={() => setActiveTab(tab.key)}
+            onClick={() => changeTab(tab.key)}
             style={{
               padding: '8px 18px',
               border: 'none',
@@ -424,16 +455,16 @@ export function AdminLinks() {
           <div className="admin-controls glass" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'flex-end', marginBottom: 'var(--space-4)' }}>
             <label style={{ flex: '1 1 220px' }}>
               <span className="form-label">{t('admin.links.searchTitle')}</span>
-              <input className="form-input" placeholder={t('admin.links.searchTitlePlaceholder')} value={searchTitle} onChange={(event) => setSearchTitle(event.target.value)} />
+              <input className="form-input" placeholder={t('admin.links.searchTitlePlaceholder')} value={searchTitle} onChange={(event) => { setSearchTitle(event.target.value); setLinksPage(1, { replace: true }); }} />
             </label>
             <label style={{ flex: '0 0 180px' }}>
               <span className="form-label">{t('admin.links.platform')}</span>
-              <select className="form-select" value={filterPlatform} onChange={(event) => setFilterPlatform(event.target.value)}>
+              <select className="form-select" value={filterPlatform} onChange={(event) => { setFilterPlatform(event.target.value); setLinksPage(1, { replace: true }); }}>
                 <option value="all">{t('admin.links.allPlatforms')}</option>
                 {PLATFORM_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
               </select>
             </label>
-            <button type="button" className="action-btn" onClick={() => { setSearchTitle(''); setFilterPlatform('all'); }}>{t('admin.common.reset')}</button>
+            <button type="button" className="action-btn" onClick={() => { setSearchTitle(''); setFilterPlatform('all'); setLinksPage(1, { replace: true }); }}>{t('admin.common.reset')}</button>
           </div>
 
           <div className="admin-list-toolbar" style={{ marginBottom: 'var(--space-2)' }}>
@@ -541,11 +572,11 @@ export function AdminLinks() {
           <div className="admin-controls glass" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', alignItems: 'flex-end', marginBottom: 'var(--space-4)' }}>
             <label style={{ flex: '1 1 220px' }}>
               <span className="form-label">{t('admin.links.searchTitle')}</span>
-              <input className="form-input" placeholder={t('admin.links.searchTitlePlaceholder')} value={noLinkSearch} onChange={(event) => setNoLinkSearch(event.target.value)} />
+              <input className="form-input" placeholder={t('admin.links.searchTitlePlaceholder')} value={noLinkSearch} onChange={(event) => { setNoLinkSearch(event.target.value); setNoLinkPage(1, { replace: true }); }} />
             </label>
             <label style={{ flex: '0 0 150px' }}>
               <span className="form-label">{t('admin.links.type')}</span>
-              <select className="form-select" value={noLinkType} onChange={(event) => setNoLinkType(event.target.value)}>
+              <select className="form-select" value={noLinkType} onChange={(event) => { setNoLinkType(event.target.value); setNoLinkPage(1, { replace: true }); }}>
                 <option value="all">{t('admin.links.allTypes')}</option>
                 <option value="anime">{t('admin.links.typeAnime')}</option>
                 <option value="manga">{t('admin.links.typeManga')}</option>
@@ -554,7 +585,7 @@ export function AdminLinks() {
                 <option value="webtoon">{t('admin.links.typeWebtoon')}</option>
               </select>
             </label>
-            <button type="button" className="action-btn" onClick={() => { setNoLinkSearch(''); setNoLinkType('all'); }}>{t('admin.common.reset')}</button>
+            <button type="button" className="action-btn" onClick={() => { setNoLinkSearch(''); setNoLinkType('all'); setNoLinkPage(1, { replace: true }); }}>{t('admin.common.reset')}</button>
             <button type="button" className="action-btn" onClick={fetchNoLinks}>{t('admin.common.refresh')}</button>
           </div>
 

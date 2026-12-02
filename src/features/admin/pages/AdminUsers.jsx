@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { EmptyState } from '@/shared/components/ui/EmptyState';
 import { ErrorState } from '@/shared/components/ui/ErrorState';
@@ -6,6 +6,8 @@ import { SortSelect } from '@/shared/components/ui/SortSelect';
 import { fetchAdminUsersPage, updateAdminUserRole } from '@/features/admin/api';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import '../styles/Admin.css';
 
 const PAGE_SIZE = 50;
@@ -15,10 +17,11 @@ export function AdminUsers() {
   const [users, setUsers] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [roleFilter, setRoleFilter] = useState('all');
-  const [sortBy, setSortBy] = useState('newest');
-  const [currentPage, setCurrentPage] = useState(1);
+  const [searchTerm, setSearchTerm] = useHistoryEntryState('admin.users.search', '');
+  const [roleFilter, setRoleFilter] = useHistoryEntryState('admin.users.role', 'all');
+  const [sortBy, setSortBy] = useHistoryEntryState('admin.users.sort', 'newest');
+  const [currentPage, setCurrentPage] = useUrlPage();
+  const usersRequest = useRef(0);
   const [totalUsers, setTotalUsers] = useState(0);
   const debouncedSearchTerm = useDebouncedValue(searchTerm, 300);
   const roleLabelMap = {
@@ -29,6 +32,7 @@ export function AdminUsers() {
   const totalPages = Math.max(1, Math.ceil(totalUsers / PAGE_SIZE));
 
   const fetchUsers = useCallback(async () => {
+    const request = ++usersRequest.current;
     setIsLoading(true);
     setErrorMessage('');
 
@@ -40,9 +44,16 @@ export function AdminUsers() {
         roleFilter,
         sortBy,
       });
+      if (request !== usersRequest.current) return;
+      const lastPage = Math.max(1, Math.ceil(nextTotalUsers / PAGE_SIZE));
+      if (currentPage > lastPage) {
+        setCurrentPage(lastPage, { replace: true });
+        return;
+      }
       setUsers(nextUsers);
       setTotalUsers(nextTotalUsers);
     } catch (err) {
+      if (request !== usersRequest.current) return;
       console.warn('Error fetching users:', err);
       const message = err?.message
         ? t('admin.users.loadFailedWithReason', { error: err.message })
@@ -50,23 +61,19 @@ export function AdminUsers() {
       setErrorMessage(message);
       toast.error(t('admin.users.loadFailed'));
     } finally {
-      setIsLoading(false);
+      if (request === usersRequest.current) setIsLoading(false);
     }
-  }, [currentPage, debouncedSearchTerm, roleFilter, sortBy, t]);
+  }, [currentPage, debouncedSearchTerm, roleFilter, setCurrentPage, sortBy, t]);
 
   useEffect(() => {
     fetchUsers();
+    return () => { usersRequest.current += 1; };
   }, [fetchUsers]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearchTerm, roleFilter, sortBy]);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
+  const resetPageOn = (setFilter) => (value) => {
+    setFilter(value);
+    setCurrentPage(1, { replace: true });
+  };
 
   async function handleRoleChange(userId, userName, newRole) {
     const roleLabel = roleLabelMap[newRole] || newRole;
@@ -111,16 +118,16 @@ export function AdminUsers() {
             placeholder={t('admin.users.searchPlaceholder')}
             className="form-input"
             value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
+            onChange={(event) => resetPageOn(setSearchTerm)(event.target.value)}
           />
         </div>
-        <SortSelect value={roleFilter} onChange={setRoleFilter} label={t('admin.users.filterRole')} className="results-sorter">
+        <SortSelect value={roleFilter} onChange={resetPageOn(setRoleFilter)} label={t('admin.users.filterRole')} className="results-sorter">
           <option value="all">{t('admin.users.allRoles')}</option>
           <option value="user">{t('admin.users.roleUser')}</option>
           <option value="editor">{t('admin.users.roleEditor')}</option>
           <option value="admin">{t('admin.users.roleAdmin')}</option>
         </SortSelect>
-        <SortSelect value={sortBy} onChange={setSortBy} label={t('admin.users.sortBy')} className="results-sorter">
+        <SortSelect value={sortBy} onChange={resetPageOn(setSortBy)} label={t('admin.users.sortBy')} className="results-sorter">
           <option value="newest">{t('admin.users.sortNewest')}</option>
           <option value="oldest">{t('admin.users.sortOldest')}</option>
           <option value="name">{t('admin.users.sortName')}</option>

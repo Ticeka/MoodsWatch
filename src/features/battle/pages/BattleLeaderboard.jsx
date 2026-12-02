@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
+import { useUrlPage, useUrlParams } from '@/shared/hooks/useUrlPage';
 import { normalizeBattleLeaderboardRows } from '@/features/battle/lib/leaderboard';
 import { Trophy, TrendingUp, Swords, ChevronLeft } from 'lucide-react';
 import '../styles/BattleLeaderboard.css';
@@ -14,17 +16,18 @@ const FILTERS = ['elo', 'wins', 'win_rate'];
 export function BattleLeaderboard() {
   const { t } = useLanguage();
   const { showAdult } = useAgeGate();
-  const [entries, setEntries] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [sortBy, setSortBy] = useState('elo');
-  const [page, setPage] = useState(0);
-  const [hasMore, setHasMore] = useState(true);
-
-  const fetchLeaderboard = useCallback(async (sort, pageNum) => {
-    if (!supabase) return;
-    setLoading(true);
-    try {
-      const orderCol = sort === 'elo' ? 'elo_score' : sort === 'win_rate' ? 'win_rate' : 'wins';
+  const [searchParams, updateParams] = useUrlParams();
+  const selectedSort = searchParams.get('sort');
+  const sortBy = FILTERS.includes(selectedSort) ? selectedSort : 'elo';
+  const [page, setPage] = useUrlPage();
+  const {
+    data, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError, isPending,
+  } = useInfiniteQuery({
+    queryKey: ['battle', 'leaderboard', sortBy, showAdult],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam, signal }) => {
+      if (!supabase) return { entries: [], hasMore: false };
+      const orderCol = sortBy === 'elo' ? 'elo_score' : sortBy === 'win_rate' ? 'win_rate' : 'wins';
       const { data, error } = await supabase
         .from('battle_title_stats')
         .select(`
@@ -41,34 +44,46 @@ export function BattleLeaderboard() {
         .gte('total_votes', 3)
         .eq('canonical_titles.is_adult', showAdult)
         .order(orderCol, { ascending: false })
-        .range(pageNum * PAGE_SIZE, (pageNum + 1) * PAGE_SIZE - 1);
+        .order('title_id', { ascending: true })
+        .range(pageParam * PAGE_SIZE, (pageParam + 1) * PAGE_SIZE - 1)
+        .abortSignal(signal);
 
       if (error) throw error;
       const mapped = normalizeBattleLeaderboardRows(data, showAdult);
 
-      if (sort === 'win_rate') {
+      if (sortBy === 'win_rate') {
         mapped.sort((a, b) => (b.winRate || 0) - (a.winRate || 0));
       }
 
-      setEntries(pageNum === 0 ? mapped : (prev) => [...prev, ...mapped]);
-      setHasMore(mapped.length === PAGE_SIZE);
-    } catch (err) {
-      console.warn('Failed to load leaderboard:', err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [showAdult]);
+      return { entries: mapped, hasMore: data?.length === PAGE_SIZE };
+    },
+    getNextPageParam: (lastPage, _pages, lastPageParam) => lastPage.hasMore ? lastPageParam + 1 : undefined,
+  });
+  const loadedPages = data?.pages.length ?? 0;
+  const entries = data?.pages.slice(0, page).flatMap((result) => result.entries) ?? [];
+  const needsMore = page > loadedPages && hasNextPage;
+  const hasMore = loadedPages > page || hasNextPage;
+  const loading = isPending || isFetchingNextPage || (needsMore && !isFetchNextPageError);
 
   useEffect(() => {
-    setPage(0);
-    setEntries([]);
-    fetchLeaderboard(sortBy, 0);
-  }, [sortBy, showAdult, fetchLeaderboard]);
+    if (needsMore && !isFetching && !isFetchNextPageError) void fetchNextPage();
+  }, [fetchNextPage, isFetching, isFetchNextPageError, needsMore]);
 
   const handleLoadMore = () => {
-    const nextPage = page + 1;
-    setPage(nextPage);
-    fetchLeaderboard(sortBy, nextPage);
+    if (needsMore && isFetchNextPageError) {
+      void fetchNextPage();
+    } else {
+      setPage(page + 1);
+    }
+  };
+
+  const changeSort = (sort) => {
+    if (sort === sortBy) return;
+    updateParams((params) => {
+      params.delete('page');
+      if (sort === 'elo') params.delete('sort');
+      else params.set('sort', sort);
+    }, { replace: true });
   };
 
   const getRankIcon = (rank) => {
@@ -100,7 +115,7 @@ export function BattleLeaderboard() {
               <button
                 key={f}
                 className={`leaderboard-filter-btn${sortBy === f ? ' active' : ''}`}
-                onClick={() => setSortBy(f)}
+                onClick={() => changeSort(f)}
               >
                 {t(`leaderboard.sortBy.${f}`)}
               </button>

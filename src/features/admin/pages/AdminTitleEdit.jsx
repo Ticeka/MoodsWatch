@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, CheckCircle2, ExternalLink, Loader2, PlayCircle, RefreshCw } from 'lucide-react';
 import {
   createAdminTitle,
@@ -209,7 +209,13 @@ function buildTrailerPatch(media) {
 
 export function AdminTitleEdit() {
   const { id } = useParams();
+  const { state } = useLocation();
   const navigate = useNavigate();
+  const fromAdminCatalog = state?.fromAdminCatalog === true;
+  const returnToCatalog = useCallback(() => {
+    if (fromAdminCatalog) navigate(-1);
+    else navigate('/admin/titles', { replace: true });
+  }, [fromAdminCatalog, navigate]);
   const isNew = id === 'new';
   const { t } = useLanguage();
   const draftStorageKey = getDraftStorageKey(id, isNew);
@@ -338,11 +344,11 @@ export function AdminTitleEdit() {
           ? t('admin.titleEdit.supabaseUnavailable')
           : t('admin.titleEdit.unableToLoad')
       );
-      navigate('/admin/titles');
+      returnToCatalog();
     } finally {
       setIsLoading(false);
     }
-  }, [draftStorageKey, id, isNew, navigate, t]);
+  }, [draftStorageKey, id, isNew, returnToCatalog, t]);
 
   useEffect(() => {
     fetchTitleDetails();
@@ -532,7 +538,7 @@ export function AdminTitleEdit() {
       clearDraft(draftStorageKey);
 
       toast.success(isNew ? t('admin.titleEdit.titleCreated') : t('admin.titleEdit.titleUpdated'), { id: toastId });
-      navigate('/admin/titles');
+      returnToCatalog();
     } catch (error) {
       console.error('Error saving title:', error);
       toast.error(
@@ -569,7 +575,7 @@ export function AdminTitleEdit() {
     <div className="admin-page-content">
       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-6)', borderBottom: '1px solid var(--border-default)', paddingBottom: 'var(--space-4)' }}>
         <button
-          onClick={() => navigate('/admin/titles')}
+          onClick={returnToCatalog}
           className="action-btn"
           style={{ padding: 'var(--space-1) var(--space-3)', flexShrink: 0 }}
           type="button"
@@ -967,7 +973,7 @@ export function AdminTitleEdit() {
             {!isNew && t('admin.titleEdit.catalogId', { id })}
           </span>
           <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-            <button className="action-btn" onClick={() => navigate('/admin/titles')} type="button">
+            <button className="action-btn" onClick={returnToCatalog} type="button">
               {t('admin.common.cancel')}
             </button>
             <button className="primary-btn" onClick={handleSave} disabled={isSaving} type="submit">

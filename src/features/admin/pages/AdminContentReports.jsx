@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import toast from 'react-hot-toast';
 import { Flag, RefreshCw } from 'lucide-react';
 import { AdminStatePanel } from '@/features/admin/components/AdminStatePanel';
@@ -101,10 +103,11 @@ export function AdminContentReports() {
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [selectedId, setSelectedId] = useState(null);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useUrlPage();
+  const reportsRequest = useRef(0);
   const [totalReports, setTotalReports] = useState(0);
   const [summary, setSummary] = useState(EMPTY_SUMMARY);
-  const [filters, setFilters] = useState({
+  const [filters, setFilters] = useHistoryEntryState('admin.reports.filters', {
     searchTerm: '',
     issueType: 'all',
     status: 'all',
@@ -153,6 +156,7 @@ export function AdminContentReports() {
   }, []);
 
   const fetchReports = useCallback(async () => {
+    const request = ++reportsRequest.current;
     if (!supabase) {
       setErrorMessage(t('admin.reports.supabaseUnavailable'));
       setIsLoading(false);
@@ -191,6 +195,12 @@ export function AdminContentReports() {
         )),
       ]);
 
+      if (request !== reportsRequest.current) return;
+      const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE));
+      if (count != null && currentPage > lastPage) {
+        setCurrentPage(lastPage, { replace: true });
+        return;
+      }
       if (reportError) throw reportError;
       if (summaryRes.error) throw summaryRes.error;
 
@@ -207,6 +217,7 @@ export function AdminContentReports() {
           .from('user_profiles')
           .select('id, name, role')
           .in('id', missingUserIds);
+        if (request !== reportsRequest.current) return;
         if (profileError) throw profileError;
         (profileRows || []).forEach((entry) => userMap.set(entry.id, entry));
       }
@@ -235,13 +246,14 @@ export function AdminContentReports() {
       setSelectedId(nextSelectedId);
       syncEditorState(mappedReports.find((report) => report.id === nextSelectedId));
     } catch (error) {
+      if (request !== reportsRequest.current) return;
       console.error('Failed to load content reports:', error);
       setErrorMessage(error.message || t('admin.reports.loadFailed'));
       toast.error(t('admin.reports.loadFailed'));
     } finally {
-      setIsLoading(false);
+      if (request === reportsRequest.current) setIsLoading(false);
     }
-  }, [currentPage, debouncedSearchTerm, filters.dateFrom, filters.dateTo, filters.issueType, filters.status, selectedId, staffUserMap, syncEditorState, t]);
+  }, [currentPage, debouncedSearchTerm, filters.dateFrom, filters.dateTo, filters.issueType, filters.status, selectedId, setCurrentPage, staffUserMap, syncEditorState, t]);
 
   useEffect(() => {
     fetchStaffOptions().catch((error) => {
@@ -252,17 +264,13 @@ export function AdminContentReports() {
 
   useEffect(() => {
     fetchReports();
+    return () => { reportsRequest.current += 1; };
   }, [fetchReports]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearchTerm, filters.dateFrom, filters.dateTo, filters.issueType, filters.status]);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
+  const changeFilter = (key, value) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setCurrentPage(1, { replace: true });
+  };
 
   useEffect(() => {
     syncEditorState(selectedReport);
@@ -330,13 +338,13 @@ export function AdminContentReports() {
             <input
               className="form-input"
               value={filters.searchTerm}
-              onChange={(event) => setFilters((current) => ({ ...current, searchTerm: event.target.value }))}
+              onChange={(event) => changeFilter('searchTerm', event.target.value)}
               placeholder={t('admin.reports.searchPlaceholder')}
             />
           </label>
           <SortSelect
             value={filters.issueType}
-            onChange={(value) => setFilters((current) => ({ ...current, issueType: value }))}
+            onChange={(value) => changeFilter('issueType', value)}
             label={t('admin.reports.filterIssueType')}
             className="results-sorter"
           >
@@ -347,7 +355,7 @@ export function AdminContentReports() {
           </SortSelect>
           <SortSelect
             value={filters.status}
-            onChange={(value) => setFilters((current) => ({ ...current, status: value }))}
+            onChange={(value) => changeFilter('status', value)}
             label={t('admin.reports.filterStatus')}
             className="results-sorter"
           >
@@ -362,7 +370,7 @@ export function AdminContentReports() {
               className="form-input"
               type="date"
               value={filters.dateFrom}
-              onChange={(event) => setFilters((current) => ({ ...current, dateFrom: event.target.value }))}
+              onChange={(event) => changeFilter('dateFrom', event.target.value)}
             />
           </label>
           <label>
@@ -371,7 +379,7 @@ export function AdminContentReports() {
               className="form-input"
               type="date"
               value={filters.dateTo}
-              onChange={(event) => setFilters((current) => ({ ...current, dateTo: event.target.value }))}
+              onChange={(event) => changeFilter('dateTo', event.target.value)}
             />
           </label>
         </div>

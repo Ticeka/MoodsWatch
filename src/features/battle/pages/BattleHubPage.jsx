@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link, useNavigate } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   Crown, 
   CheckCircle2,
@@ -48,10 +49,12 @@ import {
   renderBattleDeckOwnerSubtitle,
 } from '@/features/battle/lib/battleOwnerPresentation';
 import { toLocalIsoDate } from '@/shared/lib/localDate';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import '../styles/Battle.css';
 
 const RECENT_BATTLE_SESSION_LIMIT = 4;
 const PUBLIC_DECK_PAGE_SIZE = 8; // keep community stages to a manageable multi-row page
+const EMPTY_PUBLIC_DECKS = [];
 const TODAY = toLocalIsoDate();
 
 function mergeRecentBattleSessions(localSessions = [], remoteSessions = []) {
@@ -85,12 +88,26 @@ export function BattleHub() {
   const [error, setError] = useState('');
   
   const [savedDecks, setSavedDecks] = useState([]);
-  const [publicDecks, setPublicDecks] = useState([]);
   const [presetDecks, setPresetDecks] = useState([]);
   
-  const [publicDecksPage, setPublicDecksPage] = useState(0);
-  const [hasNextPublicPage, setHasNextPublicPage] = useState(false);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [publicDecksPage, setPublicDecksPage] = useUrlPage();
+  const publicDeckQuery = useQuery({
+    queryKey: ['battle', 'hub-public-decks', publicDecksPage],
+    queryFn: async () => {
+      const decks = await fetchPublicBattleDecks({
+        limit: PUBLIC_DECK_PAGE_SIZE + 1,
+        offset: (publicDecksPage - 1) * PUBLIC_DECK_PAGE_SIZE,
+      });
+      return {
+        decks: await enrichPublicDeckOwners(decks.slice(0, PUBLIC_DECK_PAGE_SIZE)),
+        hasNext: decks.length > PUBLIC_DECK_PAGE_SIZE,
+      };
+    },
+    placeholderData: keepPreviousData,
+  });
+  const publicDecks = publicDeckQuery.data?.decks ?? EMPTY_PUBLIC_DECKS;
+  const hasNextPublicPage = publicDeckQuery.data?.hasNext;
+  const isLoadingMore = publicDeckQuery.isFetching;
   const [activeOverlay, setActiveOverlay] = useState('');
   const [dailyChallenge, setDailyChallenge] = useState(null);
   const [isDailyChallengeLoading, setIsDailyChallengeLoading] = useState(false);
@@ -109,21 +126,12 @@ export function BattleHub() {
       setIsPresetsLoading(true);
       setError('');
       try {
-        const [remoteSessions, remotePublicDecks] = await Promise.all([
-          user?.id ? fetchRemoteBattleSessions(user.id).catch(() => []) : Promise.resolve([]),
-          fetchPublicBattleDecks({ limit: PUBLIC_DECK_PAGE_SIZE + 1, offset: 0 }).catch(() => []),
-        ]);
+        const remoteSessions = user?.id ? await fetchRemoteBattleSessions(user.id).catch(() => []) : [];
         if (!cancelled) {
           const localSessions = getStoredBattleSessions();
           const mergedSessions = mergeRecentBattleSessions(localSessions, remoteSessions);
           mergedSessions.forEach((session) => saveBattleSession(session));
           setSavedDecks(getStoredBattleDecks());
-          
-          const hasNext = remotePublicDecks.length > PUBLIC_DECK_PAGE_SIZE;
-          const initialDecks = hasNext ? remotePublicDecks.slice(0, PUBLIC_DECK_PAGE_SIZE) : remotePublicDecks;
-          setPublicDecks(await enrichPublicDeckOwners(initialDecks));
-          setHasNextPublicPage(hasNext);
-          setPublicDecksPage(0);
           setIsLoading(false);
         }
 
@@ -176,8 +184,6 @@ export function BattleHub() {
         if (!cancelled) {
           setError(loadError.message || t('battle.loadCatalogFailed'));
           setSavedDecks(getStoredBattleDecks());
-          setPublicDecks([]);
-          setHasNextPublicPage(false);
           setIsLoading(false);
           setIsPresetsLoading(false);
         }
@@ -309,26 +315,6 @@ export function BattleHub() {
     navigate('/battle');
   };
 
-  const handlePublicDecksPage = async (newPage) => {
-    if (isLoadingMore || newPage < 0) return;
-    setIsLoadingMore(true);
-    try {
-      const fetched = await fetchPublicBattleDecks({
-        limit: PUBLIC_DECK_PAGE_SIZE + 1,
-        offset: newPage * PUBLIC_DECK_PAGE_SIZE,
-      });
-      const hasNext = fetched.length > PUBLIC_DECK_PAGE_SIZE;
-      const newPageDecks = hasNext ? fetched.slice(0, PUBLIC_DECK_PAGE_SIZE) : fetched;
-      setPublicDecks(await enrichPublicDeckOwners(newPageDecks));
-      setHasNextPublicPage(hasNext);
-      setPublicDecksPage(newPage);
-    } catch {
-      // Keep current page on error
-    } finally {
-      setIsLoadingMore(false);
-    }
-  };
-
   const titleLookup = useMemo(
     () => new Map(titles.map((title) => [Number(title.id), title])),
     [titles]
@@ -426,7 +412,7 @@ export function BattleHub() {
     });
   };
 
-  const showPublicDeckPagination = (publicDecksPage > 0 || hasNextPublicPage) && !isLoading;
+  const showPublicDeckPagination = (publicDecksPage > 1 || hasNextPublicPage) && !isLoading;
 
   const displayDailyDate = new Date(`${TODAY}T00:00:00`).toLocaleDateString(
     language === 'th' ? 'th-TH' : 'en-US',
@@ -596,17 +582,17 @@ export function BattleHub() {
                   <button
                     type="button"
                     className="game-page-btn"
-                    onClick={() => handlePublicDecksPage(publicDecksPage - 1)}
-                    disabled={publicDecksPage === 0 || isLoadingMore}
+                    onClick={() => setPublicDecksPage(publicDecksPage - 1)}
+                    disabled={publicDecksPage === 1 || isLoadingMore}
                     aria-label="หน้าก่อนหน้า"
                   >
                     <ChevronLeft size={20} strokeWidth={3} />
                   </button>
-                  <span className="game-page-indicator">{t('common.page')} {publicDecksPage + 1}</span>
+                  <span className="game-page-indicator">{t('common.page')} {publicDecksPage}</span>
                   <button
                     type="button"
                     className="game-page-btn"
-                    onClick={() => handlePublicDecksPage(publicDecksPage + 1)}
+                    onClick={() => setPublicDecksPage(publicDecksPage + 1)}
                     disabled={!hasNextPublicPage || isLoadingMore}
                     aria-label="หน้าถัดไป"
                   >
@@ -617,7 +603,7 @@ export function BattleHub() {
             </div>
           </div>
           
-          {isLoading ? (
+          {isLoading || publicDeckQuery.isPending ? (
             <div className="battle-deck-list-grid">
               {[0, 1, 2, 3].map((i) => <BattlePresetCardSkeleton key={i} />)}
             </div>
@@ -649,17 +635,17 @@ export function BattleHub() {
                     <button
                       type="button"
                       className="game-page-btn"
-                      onClick={() => handlePublicDecksPage(publicDecksPage - 1)}
-                      disabled={publicDecksPage === 0 || isLoadingMore}
+                      onClick={() => setPublicDecksPage(publicDecksPage - 1)}
+                      disabled={publicDecksPage === 1 || isLoadingMore}
                       aria-label="หน้าก่อนหน้า"
                     >
                       <ChevronLeft size={20} strokeWidth={3} />
                     </button>
-                    <span className="game-page-indicator">{t('common.page')} {publicDecksPage + 1}</span>
+                    <span className="game-page-indicator">{t('common.page')} {publicDecksPage}</span>
                     <button
                       type="button"
                       className="game-page-btn"
-                      onClick={() => handlePublicDecksPage(publicDecksPage + 1)}
+                      onClick={() => setPublicDecksPage(publicDecksPage + 1)}
                       disabled={!hasNextPublicPage || isLoadingMore}
                       aria-label="หน้าถัดไป"
                     >

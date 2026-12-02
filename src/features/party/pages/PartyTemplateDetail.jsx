@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { Play, Copy, ListEnd, Music, Loader2, Sparkles, Star, Heart, Eye, Pencil, Video, RefreshCw, Trash2, CheckCircle, AlertTriangle, XCircle, Info } from 'lucide-react';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
@@ -55,6 +55,7 @@ function getTemplateCompatibilityCopy(reason) {
 export function PartyTemplateDetailPage() {
   const { templateId } = useParams();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const [searchParams] = useSearchParams();
   const { pick } = useLanguage();
   const { user } = useAuth();
@@ -69,6 +70,10 @@ export function PartyTemplateDetailPage() {
   const [syncing, setSyncing] = useState(false);
   const backDestination = returnTo || '/party/templates';
   const backLabel = returnTo ? pick('กลับไปห้อง', 'Back to room') : pick('Back to Templates', 'Back to Templates');
+  const handleBack = () => {
+    if (!returnTo && state?.fromTemplateList && window.history.state?.idx > 0) navigate(-1);
+    else navigate(backDestination, { replace: true, viewTransition: true });
+  };
 
   useEffect(() => {
     if (!templateId) return;
@@ -195,7 +200,7 @@ export function PartyTemplateDetailPage() {
           <p style={{ color: 'var(--color-text-muted)', marginBottom: '2rem' }}>
             {pick('อาจถูกลบหรือเป็นแบบส่วนตัว', 'It may have been deleted or is private.')}
           </p>
-          <button className="btn-secondary" onClick={() => navigate(backDestination, { replace: true })}>
+          <button className="btn-secondary" onClick={handleBack}>
             &larr; {backLabel}
           </button>
         </div>
@@ -223,7 +228,7 @@ export function PartyTemplateDetailPage() {
         <button
           className="btn-secondary party-shared-back"
           style={{ marginBottom: '1rem' }}
-          onClick={() => navigate(backDestination, { replace: true, viewTransition: true })}
+          onClick={handleBack}
         >
           &larr; {backLabel}
         </button>

@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import { CANONICAL_TITLE_ADMIN_LIST_SELECT, mapCanonicalTitle } from '@/shared/lib/catalog';
@@ -234,8 +236,9 @@ export function AdminTitles() {
   const [totalCount, setTotalCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [exportingType, setExportingType] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [filters, setFilters] = useState({
+  const [currentPage, setCurrentPage] = useUrlPage();
+  const titlesRequest = useRef(0);
+  const [filters, setFilters] = useHistoryEntryState('admin.titles.filters', {
     searchTerm: '',
     type: 'all',
     subtype: 'all',
@@ -261,6 +264,7 @@ export function AdminTitles() {
   ]), [t]);
 
   const fetchTitles = useCallback(async () => {
+    const request = ++titlesRequest.current;
     if (!supabase) {
       toast.error(t('admin.titles.supabaseUnavailable'));
       setIsLoading(false);
@@ -277,7 +281,9 @@ export function AdminTitles() {
       let linkIds = null;
       if (filters.hasLinks !== 'all') {
         linkIds = await resolveOfficialLinkIds();
+        if (request !== titlesRequest.current) return;
         if (filters.hasLinks === 'yes' && linkIds.length === 0) {
+          if (currentPage > 1) setCurrentPage(1, { replace: true });
           setTitles([]);
           setTotalCount(0);
           setIsLoading(false);
@@ -295,11 +301,11 @@ export function AdminTitles() {
         return query.not('id', 'in', `(${linkIds.join(',')})`);
       };
 
-      let data;
-      let count = 0;
+      let response;
 
       if (searchTerm) {
         let matchingIds = await resolveMatchingIds(searchTerm, filters);
+        if (request !== titlesRequest.current) return;
 
         // Intersect / exclude based on link filter
         if (linkIds !== null) {
@@ -312,6 +318,7 @@ export function AdminTitles() {
         }
 
         if (matchingIds.length === 0) {
+          if (currentPage > 1) setCurrentPage(1, { replace: true });
           setTitles([]);
           setTotalCount(0);
           setIsLoading(false);
@@ -326,10 +333,7 @@ export function AdminTitles() {
         query = applyCatalogFilters(query, filters);
         query = applyCatalogSorting(query, filters.sortBy, filters.sortDirection);
 
-        const response = await query.range(from, to);
-        if (response.error) throw response.error;
-        data = response.data;
-        count = response.count || 0;
+        response = await query.range(from, to);
       } else {
         let query = supabase
           .from('canonical_titles')
@@ -339,44 +343,32 @@ export function AdminTitles() {
         query = applyLinkFilter(query);
         query = applyCatalogSorting(query, filters.sortBy, filters.sortDirection);
 
-        const response = await query.range(from, to);
-        if (response.error) throw response.error;
-        data = response.data;
-        count = response.count || 0;
+        response = await query.range(from, to);
       }
 
+      if (request !== titlesRequest.current) return;
+      const { count, data, error } = response;
+      const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE));
+      if (count != null && currentPage > lastPage) {
+        setCurrentPage(lastPage, { replace: true });
+        return;
+      }
+      if (error) throw error;
       setTitles((data || []).map(mapCanonicalTitle));
-      setTotalCount(count);
+      setTotalCount(count || 0);
     } catch (error) {
+      if (request !== titlesRequest.current) return;
       console.error('Error fetching titles:', error);
       toast.error(error.message || t('admin.titles.loadFailed'));
     } finally {
-      setIsLoading(false);
+      if (request === titlesRequest.current) setIsLoading(false);
     }
-  }, [currentPage, filters, t]);
+  }, [currentPage, filters, setCurrentPage, t]);
 
   useEffect(() => {
     fetchTitles();
+    return () => { titlesRequest.current += 1; };
   }, [fetchTitles]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [
-    filters.searchTerm,
-    filters.type,
-    filters.subtype,
-    filters.status,
-    filters.originCountry,
-    filters.isAdult,
-    filters.hasLinks,
-    filters.hasTrailer,
-    filters.yearFrom,
-    filters.yearTo,
-    filters.scoreMin,
-    filters.scoreMax,
-    filters.sortBy,
-    filters.sortDirection,
-  ]);
 
   const handleDelete = async (id) => {
     if (!supabase) {
@@ -393,7 +385,7 @@ export function AdminTitles() {
 
       toast.success(t('admin.titles.deleted'), { id: toastId });
       if (titles.length === 1 && currentPage > 1) {
-        setCurrentPage((page) => page - 1);
+        setCurrentPage((page) => page - 1, { replace: true });
       } else {
         fetchTitles();
       }
@@ -421,10 +413,13 @@ export function AdminTitles() {
   ), [filters]);
 
   const handleFilterChange = (key) => (event) => {
-    setFilters((current) => ({ ...current, [key]: event.target.value }));
+    const { value } = event.target;
+    setFilters((current) => ({ ...current, [key]: value }));
+    setCurrentPage(1, { replace: true });
   };
 
   const clearFilters = () => {
+    setCurrentPage(1, { replace: true });
     setFilters({
       searchTerm: '',
       type: 'all',
@@ -552,6 +547,7 @@ export function AdminTitles() {
           </Link>
           <Link
             to="/admin/titles/new"
+            state={{ fromAdminCatalog: true }}
             className="primary-btn"
             style={{ display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}
           >
@@ -814,7 +810,7 @@ export function AdminTitles() {
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                        <Link to={`/admin/titles/${title.id}`} className="action-btn" style={{ textDecoration: 'none' }}>
+                        <Link to={`/admin/titles/${title.id}`} state={{ fromAdminCatalog: true }} className="action-btn" style={{ textDecoration: 'none' }}>
                           {t('admin.common.edit')}
                         </Link>
                         <button

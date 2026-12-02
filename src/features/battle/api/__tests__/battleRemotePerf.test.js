@@ -157,7 +157,10 @@ describe('battle remote — query performance', () => {
 
       const select = mockState.ops.find((op) => op.table === 'battle_public_decks' && op.action === 'select');
       expect(select.range).toEqual([48, 71]);
-      expect(select.orders).toEqual([{ col: 'updated_at', options: { ascending: false } }]);
+      expect(select.orders).toEqual([
+        { col: 'updated_at', options: { ascending: false } },
+        { col: 'id', options: { ascending: true } },
+      ]);
     });
 
     it('uses default range [0,23] when no params are passed', async () => {

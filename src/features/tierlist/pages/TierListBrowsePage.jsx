@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import {
   TierListBrowseContent,
@@ -40,7 +41,7 @@ export function TierListBrowsePage() {
   const entityTypeFilter = searchParams.get('type') || 'all';
   const category = searchParams.get('cat') || 'all';
   const sortBy = searchParams.get('sort') || 'popular';
-  const page = Math.max(1, Math.floor(Number(searchParams.get('page')) || 1));
+  const [page, setPage] = useUrlPage();
 
   const updateParams = useCallback((updates) => {
     setSearchParams((prev) => {
@@ -522,8 +523,8 @@ export function TierListBrowsePage() {
           isLoading={isLoading}
           onCategoryChange={(value) => updateParams({ cat: value === 'all' ? null : value })}
           onClearFilters={handleClearBrowseFilters}
-          onNextPage={() => updateParams({ page: Math.min(pagedTemplates.totalPages, pagedTemplates.page + 1) })}
-          onPreviousPage={() => updateParams({ page: pagedTemplates.page === 2 ? null : Math.max(1, pagedTemplates.page - 1) })}
+          onNextPage={() => setPage(Math.min(pagedTemplates.totalPages, pagedTemplates.page + 1))}
+          onPreviousPage={() => setPage(Math.max(1, pagedTemplates.page - 1))}
           onQueryChange={handleBrowseQueryChange}
           onSortByChange={handleBrowseSortChange}
           pagedTemplates={pagedTemplates}

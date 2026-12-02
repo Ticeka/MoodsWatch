@@ -1,94 +1,79 @@
 import { useCallback, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
-import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useLocation } from 'react-router-dom';
+import { readUrlPage, useUrlParams, writeUrlPage } from '@/shared/hooks/useUrlPage';
+import { TITLE_SORT_OPTIONS } from '@/shared/lib/titleSorting';
+import { SEARCH_SCOPE_TABS, TITLE_TYPE_TABS } from '../constants/discoverConfig';
 
-const INITIAL_FILTERS = {
-  scope: 'all',
-  titleType: 'all',
-  tag: '',
-  page: 1,
-  sortBy: 'popularity',
-};
+function readOption(params, name, options, fallback) {
+  const value = params.get(name);
+  return options.some((option) => option.id === value) ? value : fallback;
+}
+
+function writeFilter(params, name, value, defaultValue = '') {
+  if (value && value !== defaultValue) params.set(name, value);
+  else params.delete(name);
+}
 
 export function useDiscoverFilters() {
-  const location = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [query, setQuery] = useState(() => searchParams.get('q') || '');
-  const [filters, setFilters] = useHistoryEntryState('discover.filters', INITIAL_FILTERS);
-  const [lastSyncedSearch, setLastSyncedSearch] = useState(location.search);
+  const [params, updateParams] = useUrlParams();
+  const { key } = useLocation();
+  const urlQuery = params.get('q') || '';
+  const [draftQuery, setDraftQuery] = useState(null);
+  if (draftQuery && draftQuery.key !== key) setDraftQuery(null);
+  const query = draftQuery?.value ?? urlQuery;
+  const scope = readOption(params, 'scope', SEARCH_SCOPE_TABS, 'all');
+  const titleType = readOption(params, 'type', TITLE_TYPE_TABS, 'all');
+  const tag = params.get('tag') || '';
+  const sortBy = readOption(params, 'sort', TITLE_SORT_OPTIONS, 'popularity');
+  const page = scope === 'titles' ? readUrlPage(params) : 1;
 
-  if (location.search !== lastSyncedSearch) {
-    setLastSyncedSearch(location.search);
-    const nextUrlQuery = new URLSearchParams(location.search).get('q') || '';
-    setQuery(nextUrlQuery);
-  }
+  const updateQuery = useCallback((value) => {
+    setDraftQuery(value === urlQuery ? null : { value, key });
+    updateParams((next) => {
+      writeFilter(next, 'q', value);
+      writeUrlPage(next, 1);
+    }, { replace: true });
+  }, [key, updateParams, urlQuery]);
 
-  const syncQueryToUrl = useCallback((nextQuery) => {
-    const nextParams = new URLSearchParams(searchParams);
-    if (nextQuery) nextParams.set('q', nextQuery);
-    else nextParams.delete('q');
-    const nextSearchString = nextParams.toString();
-    setLastSyncedSearch(nextSearchString ? `?${nextSearchString}` : '');
-    setSearchParams(nextParams, { replace: true });
-  }, [searchParams, setSearchParams]);
+  const updateFilter = useCallback((name, value, defaultValue) => {
+    updateParams((next) => {
+      if ((next.get(name) ?? defaultValue) === value) return;
+      writeFilter(next, name, value, defaultValue);
+      writeUrlPage(next, 1);
+    });
+  }, [updateParams]);
 
-  const updateQuery = useCallback((nextQuery, { resetPage = true, syncUrl = true } = {}) => {
-    setQuery(nextQuery);
-    if (resetPage) setFilters((prev) => ({ ...prev, page: 1 }));
-    if (syncUrl) syncQueryToUrl(nextQuery);
-  }, [setFilters, syncQueryToUrl]);
-
-  const setScope = useCallback((scope) => {
-    setFilters((prev) => ({ ...prev, scope, page: 1 }));
-  }, [setFilters]);
-
-  const setTitleType = useCallback((titleType) => {
-    setFilters((prev) => ({ ...prev, titleType, page: 1 }));
-  }, [setFilters]);
-
-  const setTag = useCallback((tag) => {
-    setFilters((prev) => ({ ...prev, tag, page: 1 }));
-  }, [setFilters]);
-
-  const toggleTag = useCallback((tag) => {
-    setFilters((prev) => ({ ...prev, tag: prev.tag === tag ? '' : tag, page: 1 }));
-  }, [setFilters]);
-
-  const setPage = useCallback((page) => {
-    setFilters((prev) => ({ ...prev, page }));
-  }, [setFilters]);
-
-  const setSortBy = useCallback((sortBy) => {
-    setFilters((prev) => ({ ...prev, sortBy, page: 1 }));
-  }, [setFilters]);
+  const setPage = useCallback((value, options) => (
+    updateParams((next) => writeUrlPage(next, value), options)
+  ), [updateParams]);
 
   const applyPreset = useCallback((preset) => {
-    setFilters({
-      scope: preset.scope || 'all',
-      titleType: preset.titleType || 'all',
-      tag: preset.tag || '',
-      page: 1,
-      sortBy: INITIAL_FILTERS.sortBy,
+    setDraftQuery(null);
+    updateParams((next) => {
+      writeFilter(next, 'q', preset.query);
+      writeFilter(next, 'scope', preset.scope, 'all');
+      writeFilter(next, 'type', preset.titleType, 'all');
+      writeFilter(next, 'tag', preset.tag);
+      next.delete('sort');
+      writeUrlPage(next, 1);
     });
-    updateQuery(preset.query || '');
-  }, [setFilters, updateQuery]);
+  }, [updateParams]);
 
-  const resetAll = useCallback(() => {
-    setFilters(INITIAL_FILTERS);
-    updateQuery('');
-  }, [setFilters, updateQuery]);
+  const resetAll = useCallback(() => applyPreset({}), [applyPreset]);
 
   return {
     query,
-    setQuery,
     updateQuery,
-    ...filters,
-    setScope,
-    setTitleType,
-    setTag,
-    toggleTag,
+    scope,
+    titleType,
+    tag,
+    sortBy,
+    page,
+    setScope: (value) => updateFilter('scope', value, 'all'),
+    setTitleType: (value) => updateFilter('type', value, 'all'),
+    toggleTag: (value) => updateFilter('tag', tag === value ? '' : value, ''),
+    setSortBy: (value) => updateFilter('sort', value, 'popularity'),
     setPage,
-    setSortBy,
     applyPreset,
     resetAll,
   };

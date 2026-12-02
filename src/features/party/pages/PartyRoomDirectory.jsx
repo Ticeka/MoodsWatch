@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { ArrowLeft, Loader2, Music2, RefreshCw, Search, Sparkles, Vote } from 'lucide-react';
 import { Button } from '@/shared/components/ui/Button';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage, useUrlParams } from '@/shared/hooks/useUrlPage';
 import {
   cancelPartyRoomJoinRequest,
   readPartyProfile,
@@ -95,53 +98,62 @@ export function PartyRoomDirectoryPage() {
   const { user } = useAuth();
   const partyProfile = React.useMemo(() => buildPartyProfile(user, readPartyProfile()), [user]);
 
-  const [rooms, setRooms] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [page, setPage] = useState(0);
-  const [query, setQuery] = useState('');
-  const [modeFilter, setModeFilter] = useState('');
+  const [searchParams, updateParams] = useUrlParams();
+  const query = searchParams.get('q') || '';
+  const [queryInput, setQueryInput] = useHistoryEntryState('party.roomDirectory.query', query);
+  const modeFilter = searchParams.get('mode') || '';
+  const [page, setPage] = useUrlPage();
   const [busyRoomId, setBusyRoomId] = useState('');
   const [busyCancelId, setBusyCancelId] = useState('');
   const [pendingRequest, setPendingRequest] = useState(null);
   const unsubRef = useRef(null);
 
-  const loadRooms = React.useCallback(async (q, mode) => {
-    setLoading(true);
-    setPage(0);
-    try {
-      const data = await searchPublicPartyRooms({ query: q, mode, page: 0, pageSize: PAGE_SIZE });
-      setRooms(data);
-      setHasMore(data.length === PAGE_SIZE);
-    } catch {
-      toast.error(pick('โหลดห้องไม่สำเร็จ', 'Failed to load rooms'));
-    } finally {
-      setLoading(false);
-    }
-  }, [pick]);
+  const {
+    data, fetchNextPage, hasNextPage, isError, isFetching, isFetchingNextPage, isFetchNextPageError, isPending, refetch,
+  } = useInfiniteQuery({
+    queryKey: ['party', 'room-directory', query, modeFilter],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => searchPublicPartyRooms({ query, mode: modeFilter, page: pageParam, pageSize: PAGE_SIZE }),
+    getNextPageParam: (lastPage, _pages, lastPageParam) => lastPage.length === PAGE_SIZE ? lastPageParam + 1 : undefined,
+    staleTime: 0,
+    refetchOnMount: true,
+  });
+  const loadedPages = data?.pages.length ?? 0;
+  const knownRooms = data?.pages.slice(0, page).flat() ?? [];
+  const rooms = [...new Map(knownRooms.map((room) => [room.id, room])).values()];
+  const needsMore = page > loadedPages && hasNextPage;
+  const hasMore = loadedPages > page || hasNextPage;
+  const loading = isPending || (isFetching && loadedPages === 0);
+  const loadingMore = isFetchingNextPage || (needsMore && !isFetchNextPageError);
 
-  const loadMore = async () => {
-    const nextPage = page + 1;
-    setLoadingMore(true);
-    try {
-      const data = await searchPublicPartyRooms({ query, mode: modeFilter, page: nextPage, pageSize: PAGE_SIZE });
-      setRooms((prev) => {
-        const ids = new Set(prev.map((r) => r.id));
-        return [...prev, ...data.filter((r) => !ids.has(r.id))];
-      });
-      setHasMore(data.length === PAGE_SIZE);
-      setPage(nextPage);
-    } catch {
-      toast.error(pick('โหลดเพิ่มไม่สำเร็จ', 'Failed to load more'));
-    } finally {
-      setLoadingMore(false);
+  const loadMore = () => {
+    if (needsMore && isFetchNextPageError) {
+      void fetchNextPage();
+    } else {
+      setPage(page + 1);
     }
   };
 
+  const updateFilter = (key, value) => {
+    updateParams((params) => {
+      if ((params.get(key) || '') === value) return;
+      params.delete('page');
+      if (value) params.set(key, value);
+      else params.delete(key);
+    }, { replace: true });
+  };
+
   useEffect(() => {
-    loadRooms(query, modeFilter);
-  }, [query, modeFilter, loadRooms]);
+    if (needsMore && !isFetching && !isFetchNextPageError) void fetchNextPage();
+  }, [fetchNextPage, isFetching, isFetchNextPageError, needsMore]);
+
+  useEffect(() => {
+    if (isError) {
+      toast.error(isFetchNextPageError
+        ? pick('โหลดเพิ่มไม่สำเร็จ', 'Failed to load more')
+        : pick('โหลดห้องไม่สำเร็จ', 'Failed to load rooms'));
+    }
+  }, [isError, isFetchNextPageError, pick]);
 
   // Realtime: watch join request status
   useEffect(() => {
@@ -229,8 +241,12 @@ export function PartyRoomDirectoryPage() {
                 <input
                   type="text"
                   className="prd-search-input"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  value={queryInput}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setQueryInput(value);
+                    updateFilter('q', value);
+                  }}
                   placeholder={pick('ค้นหาชื่อห้อง…', 'Search by room name…')}
                 />
               </div>
@@ -240,7 +256,7 @@ export function PartyRoomDirectoryPage() {
                     key={f.id}
                     type="button"
                     className={`prd-pill${modeFilter === f.id ? ' is-active' : ''}`}
-                    onClick={() => setModeFilter(f.id)}
+                    onClick={() => updateFilter('mode', f.id)}
                   >
                     {pick(f.labelTh, f.label)}
                   </button>
@@ -249,8 +265,8 @@ export function PartyRoomDirectoryPage() {
               <button
                 type="button"
                 className="prd-refresh-btn"
-                onClick={() => loadRooms(query, modeFilter)}
-                disabled={loading || loadingMore}
+                onClick={() => void refetch()}
+                disabled={isFetching || loadingMore}
                 title={pick('รีเฟรช', 'Refresh')}
               >
                 <RefreshCw size={15} className={loading ? 'prd-spin' : ''} />

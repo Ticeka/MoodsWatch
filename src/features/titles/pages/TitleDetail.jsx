@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { Button } from '@/shared/components/ui/Button';
 import { TitleCard } from '@/shared/components/ui/Card';
@@ -14,10 +14,11 @@ import { normalizeTrailer } from '@/shared/lib/trailers';
 import { TrailerModal } from '@/shared/components/ui/TrailerModal';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
+import { useUrlPage, useUrlParams, writeUrlPage } from '@/shared/hooks/useUrlPage';
 import { LIST_STATUS_OPTIONS, getLocalizedLabel } from '@/shared/data/moods';
 import { matchesAgeGateMode } from '@/shared/lib/ageGate';
 import { getTitleTypeMeta } from '@/shared/lib/titleType';
-import { ChevronLeft, ChevronRight, ExternalLink, Flag, ImageOff, Link as LinkIcon, Loader2, Music, Play, PlayCircle, Plus, Star, Trash2, Trophy } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Flag, ImageOff, Link as LinkIcon, Loader2, Music, Play, PlayCircle, Plus, Star, Trash2, Trophy } from 'lucide-react';
 import { ThemeSongModal } from '@/shared/components/ui/ThemeSongModal';
 import { TitleReviews } from '@/features/titles/components/TitleReviews';
 import { buildTitlePersonRouteId } from '@/features/titles/lib/titlePeople';
@@ -64,7 +65,14 @@ function buildGoogleSearchUrl(title, primaryTitle) {
 
 export function TitleDetail() {
   const { slug } = useParams();
+  return <TitleDetailContent key={slug} slug={slug} />;
+}
+
+function TitleDetailContent({ slug }) {
+  const { pathname, search, hash } = useLocation();
   const navigate = useNavigate();
+  const [params, updateParams] = useUrlParams();
+  const [requestedSongPage, setSongPage] = useUrlPage(1, 'songPage');
   const { language, pick, t } = useLanguage();
   const { showAdult } = useAgeGate();
   const { user } = useAuth();
@@ -86,16 +94,13 @@ export function TitleDetail() {
   const [showAddLinkForm, setShowAddLinkForm] = useState(false);
   const [addLinkForm, setAddLinkForm] = useState({ platform_name: '', url: '', region_code: '' });
   const [isSavingLink, setIsSavingLink] = useState(false);
-  const [castTab, setCastTab] = useState('characters');
   const [titleStats, setTitleStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [canScrollCastPrev, setCanScrollCastPrev] = useState(false);
   const [canScrollCastNext, setCanScrollCastNext] = useState(false);
   const [trailerModalOpen, setTrailerModalOpen] = useState(false);
   const [themeSongs, setThemeSongs] = useState([]);
-  const [activeSongTab, setActiveSongTab] = useState('OP');
   const [activeSong, setActiveSong] = useState(null);
-  const [songPage, setSongPage] = useState(0);
   const [failedCoverUrl, setFailedCoverUrl] = useState(null);
   const similarRailRef = useRef(null);
   const castRailRef = useRef(null);
@@ -110,10 +115,37 @@ export function TitleDetail() {
   const watchlistItem = title ? watchlist.find((item) => item.titleId === title.id) : null;
   const typeMeta = title ? getTitleTypeMeta(title.type, language) : null;
   const isAdmin = user?.profile?.role === 'admin' || user?.profile?.role === 'editor';
+  const hasCharacters = title?.characters?.length > 0;
+  const hasStaff = title?.staff?.length > 0;
+  const defaultCastTab = hasCharacters ? 'characters' : hasStaff ? 'staff' : 'stats';
+  const requestedCastTab = params.get('cast');
+  const castTab = requestedCastTab === 'stats'
+    || (requestedCastTab === 'characters' && hasCharacters)
+    || (requestedCastTab === 'staff' && hasStaff)
+    ? requestedCastTab : defaultCastTab;
 
-  useEffect(() => {
-    setTrailerModalOpen(false);
-  }, [slug]);
+  function setCastTab(nextTab) {
+    if (nextTab === castTab) return;
+    updateParams((next) => {
+      if (nextTab === defaultCastTab) next.delete('cast');
+      else next.set('cast', nextTab);
+    });
+  }
+
+  function openTitlePerson(personType, person, index) {
+    navigate(`/title/${title.slug}/${personType}/${buildTitlePersonRouteId(person, index)}`, {
+      state: { parentTitle: { pathname, search, hash, index: window.history.state?.idx } },
+    });
+  }
+
+  function goBack(event) {
+    const historyIndex = window.history.state?.idx;
+    if (!Number.isInteger(historyIndex) || historyIndex < 1) return;
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+
+    event.preventDefault();
+    navigate(-1);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -203,17 +235,20 @@ export function TitleDetail() {
   }, [castTab, title?.id]);
 
   useEffect(() => {
-    if (!title?.id) return undefined;
+    if (!title?.id) {
+      setThemeSongs([]);
+      return undefined;
+    }
     let cancelled = false;
 
     async function fetchThemeSongs() {
-      const data = await fetchTitleThemeSongs(title.id);
-      if (!cancelled) {
-        setThemeSongs(data || []);
-        setSongPage(0);
-        if (data?.length) {
-          const hasOp = data.some((s) => s.theme_type === 'OP');
-          setActiveSongTab(hasOp ? 'OP' : 'ED');
+      try {
+        const data = await fetchTitleThemeSongs(title.id);
+        if (!cancelled) setThemeSongs(data);
+      } catch (error) {
+        if (!cancelled) {
+          console.error('Failed to load title theme songs:', error);
+          setThemeSongs([]);
         }
       }
     }
@@ -221,22 +256,6 @@ export function TitleDetail() {
     fetchThemeSongs();
     return () => { cancelled = true; };
   }, [title?.id]);
-
-  useEffect(() => {
-    if (!title?.id) return;
-
-    if (title.characters?.length > 0) {
-      setCastTab('characters');
-      return;
-    }
-
-    if (title.staff?.length > 0) {
-      setCastTab('staff');
-      return;
-    }
-
-    setCastTab('stats');
-  }, [title?.id, title?.characters?.length, title?.staff?.length]);
 
   useEffect(() => {
     setTitleStats(null);
@@ -501,6 +520,12 @@ export function TitleDetail() {
       </div>
 
       <div className="container relative z-10 detail-content">
+        <div className="title-detail-back-row">
+          <Link to="/discover" onClick={goBack} className="title-detail-back-link">
+            <ArrowLeft size={16} aria-hidden="true" />
+            {pick('ย้อนกลับ', 'Back')}
+          </Link>
+        </div>
         <div className="detail-header">
           <div className="cover-wrapper animate-scale-in">
             {title.cover && failedCoverUrl !== title.cover ? (
@@ -892,9 +917,20 @@ export function TitleDetail() {
               const opSongs = themeSongs.filter((s) => s.theme_type === 'OP');
               const edSongs = themeSongs.filter((s) => s.theme_type === 'ED');
               const hasBoth = opSongs.length > 0 && edSongs.length > 0;
-              const filteredSongs = hasBoth ? themeSongs.filter((s) => s.theme_type === activeSongTab) : themeSongs;
+              const activeSongTab = params.get('songs') === 'ED' ? 'ED' : 'OP';
+              const filteredSongs = hasBoth ? (activeSongTab === 'ED' ? edSongs : opSongs) : themeSongs;
               const totalPages = Math.ceil(filteredSongs.length / SONGS_PER_PAGE);
-              const pagedSongs = filteredSongs.slice(songPage * SONGS_PER_PAGE, (songPage + 1) * SONGS_PER_PAGE);
+              const songPage = Math.min(requestedSongPage, totalPages);
+              const pagedSongs = filteredSongs.slice((songPage - 1) * SONGS_PER_PAGE, songPage * SONGS_PER_PAGE);
+
+              function changeSongTab(nextTab) {
+                if (nextTab === activeSongTab && songPage === 1) return;
+                updateParams((next) => {
+                  if (nextTab === 'ED') next.set('songs', nextTab);
+                  else next.delete('songs');
+                  writeUrlPage(next, 1, 1, 'songPage');
+                });
+              }
 
               return (
                 <div className="aside-card theme-songs-aside-card">
@@ -906,11 +942,11 @@ export function TitleDetail() {
                     <div className="song-header-right">
                       {hasBoth && (
                       <div className="song-type-tabs">
-                        <button type="button" className={`song-type-tab${activeSongTab === 'OP' ? ' active' : ''}`} onClick={() => { setActiveSongTab('OP'); setSongPage(0); }}>
+                        <button type="button" className={`song-type-tab${activeSongTab === 'OP' ? ' active' : ''}`} aria-pressed={activeSongTab === 'OP'} onClick={() => changeSongTab('OP')}>
                           {t('titleDetail.opTab')}
                           <span className="song-tab-count">{opSongs.length}</span>
                         </button>
-                        <button type="button" className={`song-type-tab${activeSongTab === 'ED' ? ' active' : ''}`} onClick={() => { setActiveSongTab('ED'); setSongPage(0); }}>
+                        <button type="button" className={`song-type-tab${activeSongTab === 'ED' ? ' active' : ''}`} aria-pressed={activeSongTab === 'ED'} onClick={() => changeSongTab('ED')}>
                           {t('titleDetail.edTab')}
                           <span className="song-tab-count">{edSongs.length}</span>
                         </button>
@@ -955,18 +991,18 @@ export function TitleDetail() {
                       <button
                         type="button"
                         className="song-pager-btn"
-                        onClick={() => setSongPage((p) => p - 1)}
-                        disabled={songPage === 0}
+                        onClick={() => setSongPage(songPage - 1)}
+                        disabled={songPage === 1}
                         aria-label="Previous"
                       >
                         <ChevronLeft size={14} />
                       </button>
-                      <span className="song-pager-label">{songPage + 1} / {totalPages}</span>
+                      <span className="song-pager-label">{songPage} / {totalPages}</span>
                       <button
                         type="button"
                         className="song-pager-btn"
-                        onClick={() => setSongPage((p) => p + 1)}
-                        disabled={songPage >= totalPages - 1}
+                        onClick={() => setSongPage(songPage + 1)}
+                        disabled={songPage >= totalPages}
                         aria-label="Next"
                       >
                         <ChevronRight size={14} />
@@ -1051,7 +1087,7 @@ export function TitleDetail() {
                     type="button"
                     key={char.anilist_id ?? char.name_full}
                     className={`cast-card${char.role === 'MAIN' ? ' cast-card--main' : ''}`}
-                    onClick={() => navigate(`/title/${title.slug}/character/${buildTitlePersonRouteId(char, index)}`)}
+                    onClick={() => openTitlePerson('character', char, index)}
                     aria-label={pick(`เปิดรายละเอียดตัวละคร ${char.name_full} จากเรื่อง ${primaryTitle}`, `Open character detail for ${char.name_full} from ${primaryTitle}`)}
                   >
                     <div className="cast-img-wrap">
@@ -1091,7 +1127,7 @@ export function TitleDetail() {
                     type="button"
                     key={person.anilist_id ?? person.name_full}
                     className="cast-card"
-                    onClick={() => navigate(`/title/${title.slug}/staff/${buildTitlePersonRouteId(person, index)}`)}
+                    onClick={() => openTitlePerson('staff', person, index)}
                     aria-label={pick(`เปิดรายละเอียดทีมงาน ${person.name_full} จากเรื่อง ${primaryTitle}`, `Open staff detail for ${person.name_full} from ${primaryTitle}`)}
                   >
                     <div className="cast-img-wrap">

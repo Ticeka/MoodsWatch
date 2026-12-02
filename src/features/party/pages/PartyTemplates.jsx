@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import toast from 'react-hot-toast';
 import { AlertTriangle, ChevronLeft, ChevronRight, LibrarySquare, Loader2, Music, Plus } from 'lucide-react';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
@@ -270,7 +271,7 @@ export function PartyTemplatesPage() {
     ? (searchParams.get('type') || 'all')
     : (requestedMode === 'title-guess' ? 'title-guess' : requestedMode === 'tierlist' ? 'tierlist' : 'all');
   const sortBy = searchParams.get('sort') || 'recent';
-  const page = Math.max(1, Number(searchParams.get('page') || '1'));
+  const [page, setPage] = useUrlPage();
 
   const updateParams = useCallback((updates) => {
     setSearchParams((prev) => {
@@ -362,7 +363,10 @@ export function PartyTemplatesPage() {
 
   const handleCardClick = useCallback((template) => {
     if (template.contentType === 'song-set') {
-      navigate(`/party/templates/${template.contentId}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}&mode=${encodeURIComponent(filterMode)}` : ''}`, { viewTransition: true });
+      navigate(`/party/templates/${template.contentId}${returnTo ? `?returnTo=${encodeURIComponent(returnTo)}&mode=${encodeURIComponent(filterMode)}` : ''}`, {
+        state: { fromTemplateList: true },
+        viewTransition: true,
+      });
       return;
     }
 
@@ -404,6 +408,10 @@ export function PartyTemplatesPage() {
 
   const backDestination = returnTo || '/party';
   const backLabel = returnTo ? pick('กลับไปห้อง', 'Back to room') : pick('ย้อนกลับ', 'Back');
+  const handleBack = () => {
+    if (!returnTo && window.history.state?.idx > 0) navigate(-1);
+    else navigate(backDestination, { replace: true, viewTransition: true });
+  };
   const createSetUrl = returnTo
     ? `/party/templates/create?returnTo=${encodeURIComponent(returnTo)}`
     : '/party/templates/create';
@@ -422,7 +430,7 @@ export function PartyTemplatesPage() {
       <div className="party-templates-page">
         <header className="party-templates-header party-templates-header--minimal">
           <div className="party-templates-header-copy">
-            <button className="party-back-btn party-shared-back" onClick={() => navigate(backDestination, { replace: true, viewTransition: true })} aria-label={backLabel}>
+            <button className="party-back-btn party-shared-back" onClick={handleBack} aria-label={backLabel}>
               <ChevronLeft size={18} />
               {backLabel}
             </button>
@@ -509,7 +517,7 @@ export function PartyTemplatesPage() {
               <div className="party-templates-pagination">
                 <button
                   className="pt-page-btn"
-                  onClick={() => updateParams({ page: Math.max(1, currentPage - 1) === 1 ? null : Math.max(1, currentPage - 1) })}
+                  onClick={() => setPage(Math.max(1, currentPage - 1))}
                   disabled={currentPage === 1}
                   aria-label="Previous page"
                 >
@@ -532,7 +540,9 @@ export function PartyTemplatesPage() {
                         <button
                           key={pageItem}
                           className={`pt-page-btn ${pageItem === currentPage ? 'is-active' : ''}`}
-                          onClick={() => updateParams({ page: pageItem === 1 ? null : pageItem })}
+                          onClick={() => {
+                            if (pageItem !== currentPage) setPage(pageItem);
+                          }}
                         >
                           {pageItem}
                         </button>
@@ -541,7 +551,7 @@ export function PartyTemplatesPage() {
 
                 <button
                   className="pt-page-btn"
-                  onClick={() => updateParams({ page: Math.min(totalPages, currentPage + 1) })}
+                  onClick={() => setPage(Math.min(totalPages, currentPage + 1))}
                   disabled={currentPage === totalPages}
                   aria-label="Next page"
                 >

@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import toast from 'react-hot-toast';
 import { CopyPlus, GitMerge, RefreshCw, ScanSearch, ListCollapse, GitPullRequest } from 'lucide-react';
 import { AdminStatePanel } from '@/features/admin/components/AdminStatePanel';
@@ -70,10 +72,11 @@ export function AdminDuplicates() {
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [selectedId, setSelectedId] = useState(null);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [currentPage, setCurrentPage] = useUrlPage();
+  const candidatesRequest = useRef(0);
   const [totalCandidates, setTotalCandidates] = useState(0);
   const [summary, setSummary] = useState({ total: 0, pending: 0, approved: 0, rejected: 0, merged: 0 });
-  const [filters, setFilters] = useState({
+  const [filters, setFilters] = useHistoryEntryState('admin.duplicates.filters', {
     searchTerm: '',
     status: 'pending',
     adultFilter: 'all',
@@ -105,6 +108,7 @@ export function AdminDuplicates() {
   }, []);
 
   const fetchCandidates = useCallback(async () => {
+    const request = ++candidatesRequest.current;
     if (!supabase) {
       setErrorMessage(t('admin.duplicates.supabaseUnavailable'));
       setIsLoading(false);
@@ -117,6 +121,7 @@ export function AdminDuplicates() {
       const matchingTitleIds = debouncedSearchTerm.trim()
         ? await resolveMatchingDuplicateTitleIds(debouncedSearchTerm)
         : null;
+      if (request !== candidatesRequest.current) return;
 
       let query = supabase
         .from('duplicate_candidates')
@@ -130,6 +135,7 @@ export function AdminDuplicates() {
 
       if (matchingTitleIds) {
         if (matchingTitleIds.length === 0) {
+          if (currentPage > 1) setCurrentPage(1, { replace: true });
           setCandidates([]);
           setSelectedId(null);
           setSummary({ total: 0, pending: 0, approved: 0, rejected: 0, merged: 0 });
@@ -162,6 +168,12 @@ export function AdminDuplicates() {
           buildStatusCountQuery(filters.status === 'all' ? 'merged' : filters.status === 'merged' ? 'merged' : 'none'),
         ]);
 
+        if (request !== candidatesRequest.current) return;
+        const lastPage = Math.max(1, Math.ceil(count / PAGE_SIZE));
+        if (count != null && currentPage > lastPage) {
+          setCurrentPage(lastPage, { replace: true });
+          return;
+        }
         if (error) throw error;
         [pendingRes, approvedRes, rejectedRes, mergedRes].forEach((result) => {
           if (result.error) throw result.error;
@@ -197,6 +209,7 @@ export function AdminDuplicates() {
       }
 
       const { data, error } = await query;
+      if (request !== candidatesRequest.current) return;
       if (error) throw error;
 
       let mapped = (data || []).map(mapDuplicateCandidate);
@@ -206,6 +219,11 @@ export function AdminDuplicates() {
         mapped = mapped.filter((candidate) => !candidate.titleA.isAdult && !candidate.titleB.isAdult);
       }
 
+      const lastPage = Math.max(1, Math.ceil(mapped.length / PAGE_SIZE));
+      if (currentPage > lastPage) {
+        setCurrentPage(lastPage, { replace: true });
+        return;
+      }
       const pagedCandidates = mapped.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
       setCandidates(pagedCandidates);
       setTotalCandidates(mapped.length);
@@ -227,27 +245,24 @@ export function AdminDuplicates() {
       setSelectedId(nextSelectedId);
       syncEditorState(pagedCandidates.find((candidate) => candidate.id === nextSelectedId));
     } catch (error) {
+      if (request !== candidatesRequest.current) return;
       console.error('Failed to load duplicate candidates:', error);
       setErrorMessage(error.message || t('admin.duplicates.loadFailed'));
       toast.error(t('admin.duplicates.loadFailed'));
     } finally {
-      setIsLoading(false);
+      if (request === candidatesRequest.current) setIsLoading(false);
     }
-  }, [currentPage, debouncedSearchTerm, filters.adultFilter, filters.status, selectedId, syncEditorState, t]);
+  }, [currentPage, debouncedSearchTerm, filters.adultFilter, filters.status, selectedId, setCurrentPage, syncEditorState, t]);
 
   useEffect(() => {
     fetchCandidates();
+    return () => { candidatesRequest.current += 1; };
   }, [fetchCandidates]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [debouncedSearchTerm, filters.adultFilter, filters.status]);
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
+  const changeFilter = (key, value) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+    setCurrentPage(1, { replace: true });
+  };
 
   useEffect(() => {
     syncEditorState(selectedCandidate);
@@ -432,13 +447,13 @@ export function AdminDuplicates() {
             <input
               className="form-input"
               value={filters.searchTerm}
-              onChange={(event) => setFilters((current) => ({ ...current, searchTerm: event.target.value }))}
+              onChange={(event) => changeFilter('searchTerm', event.target.value)}
               placeholder={t('admin.duplicates.searchPlaceholder')}
             />
           </label>
           <SortSelect
             value={filters.status}
-            onChange={(value) => setFilters((current) => ({ ...current, status: value }))}
+            onChange={(value) => changeFilter('status', value)}
             label={t('admin.duplicates.filterStatus')}
             className="results-sorter"
           >
@@ -449,7 +464,7 @@ export function AdminDuplicates() {
           </SortSelect>
           <SortSelect
             value={filters.adultFilter}
-            onChange={(value) => setFilters((current) => ({ ...current, adultFilter: value }))}
+            onChange={(value) => changeFilter('adultFilter', value)}
             label={t('admin.duplicates.filterAdult')}
             className="results-sorter"
           >

@@ -19,6 +19,7 @@ import {
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { searchPartyThemeSongs } from '@/features/party/api/partyRemoteApi';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
+import { useUrlPage, useUrlParams } from '@/shared/hooks/useUrlPage';
 import { supabase } from '@/shared/lib/supabase';
 import '../styles/Admin.css';
 
@@ -64,15 +65,42 @@ export function AdminPartyPresets() {
   const [isSaving, setIsSaving] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [searchPage, setSearchPage] = useState(0);
-  const [searchTotal, setSearchTotal] = useState(0);
-  const [searchTotalPages, setSearchTotalPages] = useState(1);
-  const [searching, setSearching] = useState(false);
-  const [searchSort, setSearchSort] = useState('relevance');
+  const [searchParams, updateParams] = useUrlParams();
+  const [urlPage, setUrlPage] = useUrlPage();
+  const submittedQuery = searchParams.get('q');
+  const submittedSort = SEARCH_SORT_OPTIONS.find(({ id }) => id === searchParams.get('sort'))?.id || 'relevance';
+  const [searchQuery, setSearchQuery] = useState(submittedQuery ?? '');
+  const [searchSort, setSearchSort] = useState(submittedSort);
+  const searchPage = urlPage - 1;
   const [addingSongId, setAddingSongId] = useState(null);
   const [removingItemId, setRemovingItemId] = useState(null);
+
+  const hasSubmittedSearch = submittedQuery !== null;
+  const isCurrentSearch = hasSubmittedSearch && searchQuery.trim() === submittedQuery && searchSort === submittedSort;
+  const songSearch = useQuery({
+    queryKey: ['admin-party-preset-song-search', submittedQuery, submittedSort, searchPage],
+    queryFn: () => searchPartyThemeSongs(submittedQuery, { page: searchPage, pageSize: 24, sortBy: submittedSort }),
+    enabled: hasSubmittedSearch,
+  });
+  const searchResults = isCurrentSearch ? songSearch.data?.items || [] : [];
+  const searchTotal = songSearch.data?.total || 0;
+  const searchTotalPages = songSearch.data?.totalPages || 1;
+  const searching = isCurrentSearch && songSearch.isFetching;
+
+  useEffect(() => {
+    setSearchQuery(submittedQuery ?? '');
+    setSearchSort(submittedSort);
+  }, [searchPage, submittedQuery, submittedSort]);
+
+  useEffect(() => {
+    if (songSearch.error) toast.error(songSearch.error.message || 'Failed to search songs');
+  }, [songSearch.error]);
+
+  useEffect(() => {
+    if (isCurrentSearch && songSearch.data && urlPage > searchTotalPages) {
+      setUrlPage(searchTotalPages, { replace: true });
+    }
+  }, [isCurrentSearch, searchTotalPages, setUrlPage, songSearch.data, urlPage]);
 
   const presetsQuery = useQuery({
     queryKey: ['admin-party-preset-summaries'],
@@ -152,21 +180,21 @@ export function AdminPartyPresets() {
   const handleSelect = (preset) => {
     setSelectedId(preset.id);
     setForm(mapForm(preset));
-    setSearchResults([]);
-    setSearchQuery('');
-    setSearchPage(0);
-    setSearchTotal(0);
-    setSearchTotalPages(1);
+    clearSearch();
   };
 
   const handleCreateNew = () => {
     setSelectedId(null);
     setForm(EMPTY_FORM);
-    setSearchResults([]);
+    clearSearch();
+  };
+
+  const clearSearch = () => {
     setSearchQuery('');
-    setSearchPage(0);
-    setSearchTotal(0);
-    setSearchTotalPages(1);
+    updateParams((params) => {
+      params.delete('page');
+      params.delete('q');
+    }, { replace: true });
   };
 
   const handleFormChange = (key) => (event) => {
@@ -276,25 +304,15 @@ export function AdminPartyPresets() {
     }
   };
 
-  const runSearch = useCallback(async (targetPage = 0) => {
-    setSearching(true);
-    try {
-      const result = await searchPartyThemeSongs(searchQuery, { page: targetPage, pageSize: 24, sortBy: searchSort });
-      setSearchResults(result.items || []);
-      setSearchPage(Number(result.page || 0));
-      setSearchTotal(Number(result.total || 0));
-      setSearchTotalPages(Math.max(1, Number(result.totalPages || 1)));
-    } catch (error) {
-      console.error('Failed to search theme songs', error);
-      toast.error(error.message || 'Failed to search songs');
-    } finally {
-      setSearching(false);
-    }
-  }, [searchQuery, searchSort]);
-
-  const handleSearchSongs = async (event) => {
+  const handleSearchSongs = (event) => {
     event.preventDefault();
-    await runSearch(0);
+    const didNavigate = updateParams((params) => {
+      params.delete('page');
+      params.set('q', searchQuery.trim());
+      if (searchSort === 'relevance') params.delete('sort');
+      else params.set('sort', searchSort);
+    });
+    if (!didNavigate) void songSearch.refetch();
   };
 
   const handleAddSong = async (song) => {
@@ -534,10 +552,7 @@ export function AdminPartyPresets() {
                     <input
                       className="form-input"
                       value={searchQuery}
-                      onChange={(event) => {
-                        setSearchQuery(event.target.value);
-                        setSearchPage(0);
-                      }}
+                      onChange={(event) => setSearchQuery(event.target.value)}
                       placeholder={pick('พิมพ์ชื่อเพลง ชื่อเรื่อง หรือ artist', 'Search by song, title, or artist')}
                     />
                   </label>
@@ -546,10 +561,7 @@ export function AdminPartyPresets() {
                     <select
                       className="form-select"
                       value={searchSort}
-                      onChange={(event) => {
-                        setSearchSort(event.target.value);
-                        setSearchPage(0);
-                      }}
+                      onChange={(event) => setSearchSort(event.target.value)}
                     >
                       {SEARCH_SORT_OPTIONS.map((option) => (
                         <option key={option.id} value={option.id}>{pick(option.label, option.labelEn)}</option>
@@ -600,7 +612,7 @@ export function AdminPartyPresets() {
                         className="action-btn"
                         type="button"
                         disabled={searching || searchPage <= 0}
-                        onClick={() => void runSearch(Math.max(0, searchPage - 1))}
+                        onClick={() => setUrlPage(urlPage - 1)}
                       >
                         {pick('ก่อนหน้า', 'Previous')}
                       </button>
@@ -610,7 +622,7 @@ export function AdminPartyPresets() {
                           className={`action-btn ${pageNumber === searchPage + 1 ? 'active' : ''}`}
                           type="button"
                           disabled={searching || pageNumber === searchPage + 1}
-                          onClick={() => void runSearch(pageNumber - 1)}
+                          onClick={() => setUrlPage(pageNumber)}
                         >
                           {pageNumber}
                         </button>
@@ -619,7 +631,7 @@ export function AdminPartyPresets() {
                         className="action-btn"
                         type="button"
                         disabled={searching || searchPage + 1 >= searchTotalPages}
-                        onClick={() => void runSearch(searchPage + 1)}
+                        onClick={() => setUrlPage(urlPage + 1)}
                       >
                         {pick('ถัดไป', 'Next')}
                       </button>

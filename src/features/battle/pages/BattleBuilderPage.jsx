@@ -52,6 +52,7 @@ import { getTitleArtwork } from '@/shared/lib/titleArtwork';
 import { buildTrailerUrl, normalizeTrailer, parseTrailerUrl } from '@/shared/lib/trailers';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import '../styles/Battle.css';
 
 const TYPE_OPTIONS = [
@@ -523,7 +524,8 @@ export function BattleBuilderPage() {
   const [deckSlots, setDeckSlots] = useState(() => buildEmptyDeckSlots(16));
   const [activeSlotIndex, setActiveSlotIndex] = useState(0);
   const [dragOverSlotIndex, setDragOverSlotIndex] = useState(null);
-  const [catalogPage, setCatalogPage] = useState(0);
+  const [requestedCatalogPage, setRequestedCatalogPage] = useUrlPage();
+  const catalogPage = requestedCatalogPage - 1;
   const [editingDeck, setEditingDeck] = useState(null);
   const [hasLoadedEditDeck, setHasLoadedEditDeck] = useState(false);
   const [customDraft, setCustomDraft] = useState(createEmptyCustomDraft);
@@ -899,12 +901,6 @@ export function BattleBuilderPage() {
     if (activeSlotIndex >= deckSlots.length) setActiveSlotIndex(Math.max(0, deckSlots.length - 1));
   }, [activeSlotIndex, deckSlots.length]);
 
-  useEffect(() => { setCatalogPage(0); }, [debouncedCatalogFilters, filters.entityType, showAdult]);
-
-  useEffect(() => {
-    if (catalogPage > totalCatalogPages - 1) setCatalogPage(Math.max(0, totalCatalogPages - 1));
-  }, [catalogPage, totalCatalogPages]);
-
   useEffect(() => {
     if (!isCustomEntityType) {
       setCustomDraft(createEmptyCustomDraft());
@@ -1235,6 +1231,11 @@ export function BattleBuilderPage() {
 
   const handleClearDeck = () => { setDeckSlots(buildEmptyDeckSlots(filters.size)); setActiveSlotIndex(0); };
 
+  const changeCatalogFilter = (name, value) => {
+    setFilters((current) => ({ ...current, [name]: value }));
+    setRequestedCatalogPage(1, { replace: true });
+  };
+
   const handleEntityTypeChange = (nextEntityType) => {
     const normalizedEntityType = normalizeCatalogEntityType(nextEntityType);
     setFilters((current) => ({
@@ -1244,7 +1245,7 @@ export function BattleBuilderPage() {
     setActiveSlotIndex(0);
     setCustomDraft(createEmptyCustomDraft());
     setCustomValidation({ status: 'idle', message: '' });
-    setCatalogPage(0);
+    setRequestedCatalogPage(1, { replace: true });
   };
 
   const handleRemoveFromSlot = (slotIndex) => {
@@ -1372,7 +1373,13 @@ export function BattleBuilderPage() {
             <div className="glass-heavy battle-empty-state">
               <Music size={28} style={{ opacity: 0.4 }} />
               <strong>{error}</strong>
-              <button type="button" className="btn btn-ghost" onClick={() => navigate(-1)}>
+              <button type="button" className="btn btn-ghost" onClick={() => {
+                if (window.history.state?.idx > 0) {
+                  navigate(-1);
+                } else {
+                  navigate('/tierlist/songs', { replace: true });
+                }
+              }}>
                 ← กลับ / Back
               </button>
             </div>
@@ -1463,27 +1470,31 @@ export function BattleBuilderPage() {
           {/* Row 3: filters (hidden for custom types) */}
           {!isCustomEntityType && (
             <div className="battle-builder-filter-bar glass-heavy">
-              <select value={filters.type} onChange={(event) => setFilters((current) => ({ ...current, type: event.target.value }))} disabled={isSongEntity} className="battle-filter-select">
+              <select value={filters.type} onChange={(event) => changeCatalogFilter('type', event.target.value)} disabled={isSongEntity} className="battle-filter-select">
                 {TYPE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>{option.value === 'all' ? getAnyTypeLabel(filters.entityType, t) : (option.translationKey ? t(option.translationKey) : option.label)}</option>
                 ))}
               </select>
-              <select value={filters.tag} onChange={(event) => setFilters((current) => ({ ...current, tag: event.target.value }))} disabled={isSongEntity} className="battle-filter-select">
+              <select value={filters.tag} onChange={(event) => changeCatalogFilter('tag', event.target.value)} disabled={isSongEntity} className="battle-filter-select">
                 <option value="">{t('battle.anyTagGenre')}</option>
                 {tagOptions.map((value) => (<option key={value} value={value}>{value}</option>))}
               </select>
-              <select value={filters.mood} onChange={(event) => setFilters((current) => ({ ...current, mood: event.target.value }))} disabled={isSongEntity} className="battle-filter-select">
+              <select value={filters.mood} onChange={(event) => changeCatalogFilter('mood', event.target.value)} disabled={isSongEntity} className="battle-filter-select">
                 <option value="">{t('battle.anyMood')}</option>
                 {filterOptions.moods.map((mood) => (<option key={mood} value={mood}>{mood}</option>))}
               </select>
               {filters.entityType === TITLE_ENTITY_TYPE && (
                 <select
                   value={filters.trailerState}
-                  onChange={(event) => setFilters((current) => ({
-                    ...current,
-                    trailerState: event.target.value,
-                    trailerProvider: event.target.value === 'none' ? 'all' : current.trailerProvider,
-                  }))}
+                  onChange={(event) => {
+                    const trailerState = event.target.value;
+                    setFilters((current) => ({
+                      ...current,
+                      trailerState,
+                      trailerProvider: trailerState === 'none' ? 'all' : current.trailerProvider,
+                    }));
+                    setRequestedCatalogPage(1, { replace: true });
+                  }}
                   className="battle-filter-select"
                 >
                   <option value="all">{t('battle.anyTrailerStatus')}</option>
@@ -1494,7 +1505,7 @@ export function BattleBuilderPage() {
               {(filters.entityType === TITLE_ENTITY_TYPE || filters.entityType === TRAILER_ENTITY_TYPE) && filters.trailerState !== 'none' && trailerProviderOptions.length > 0 && (
                 <select
                   value={filters.trailerProvider}
-                  onChange={(event) => setFilters((current) => ({ ...current, trailerProvider: event.target.value }))}
+                  onChange={(event) => changeCatalogFilter('trailerProvider', event.target.value)}
                   className="battle-filter-select"
                 >
                   <option value="all">{t('battle.anyTrailerPlatform')}</option>
@@ -1508,7 +1519,7 @@ export function BattleBuilderPage() {
                 <input
                   className="battle-filter-search"
                   value={filters.query}
-                  onChange={(event) => setFilters((current) => ({ ...current, query: event.target.value }))}
+                  onChange={(event) => changeCatalogFilter('query', event.target.value)}
                   placeholder={t('battle.searchPlaceholder')}
                 />
               </div>
@@ -1767,10 +1778,10 @@ export function BattleBuilderPage() {
                     {t('battle.catalogPage', { current: catalogPage + 1, total: totalCatalogPages })}
                   </span>
                   <div className="battle-catalog-pagination-actions">
-                    <Button size="sm" variant="ghost" onClick={() => setCatalogPage((current) => Math.max(0, current - 1))} disabled={catalogPage === 0}>
+                    <Button size="sm" variant="ghost" onClick={() => setRequestedCatalogPage(Math.max(1, requestedCatalogPage - 1))} disabled={catalogPage === 0}>
                       {t('battle.previousPage')}
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setCatalogPage((current) => Math.min(totalCatalogPages - 1, current + 1))} disabled={catalogPage >= totalCatalogPages - 1}>
+                    <Button size="sm" variant="ghost" onClick={() => setRequestedCatalogPage(Math.min(totalCatalogPages, requestedCatalogPage + 1))} disabled={catalogPage >= totalCatalogPages - 1}>
                       {t('battle.nextPage')}
                     </Button>
                   </div>

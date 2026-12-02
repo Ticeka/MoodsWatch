@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useNavigationType } from 'react-router-dom';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { getCharactersPage, getTitlesPage } from '@/features/discover/lib/recommend';
 import { getTierItemTitleFromFilename, uploadTierlistImage } from '@/features/tierlist/api';
@@ -26,6 +26,7 @@ import { fetchSongsForTitle, preloadSongsForTitle, splitByAdultFlag, toCustomTie
 import { getCurrentUsername } from '@/features/tierlist/lib/tierlistPageUtils';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { CHARACTER_ENTITY_TYPE, TEXT_ENTITY_TYPE, THEME_SONG_ENTITY_TYPE, TITLE_ENTITY_TYPE, YOUTUBE_ENTITY_TYPE, normalizeCatalogEntityType } from '@/shared/lib/catalogEntities';
 import { generateTextTileImage } from '@/features/tierlist/lib/textTileCanvas';
 import '../styles/TierList.css';
@@ -76,11 +77,12 @@ function getYoutubeStatusCounts(items = []) {
 
 export function TierListCreatePage() {
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const { pick } = useLanguage();
   const { user, isLoading: isAuthLoading } = useAuth();
   const { showAdult, toggleAdult } = useAgeGate();
   const [pagedEntries, setPagedEntries] = useState([]);
-  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogPage, setCatalogPage] = useUrlPage();
   const [catalogTotalPages, setCatalogTotalPages] = useState(1);
   const [catalogTotal, setCatalogTotal] = useState(0);
   const [catalogRetryCount, setCatalogRetryCount] = useState(0);
@@ -122,7 +124,7 @@ export function TierListCreatePage() {
   const [isAudienceSwitching, setIsAudienceSwitching] = useState(false);
   const catalogResponseCacheRef = useRef(new Map());
   const catalogRequestCacheRef = useRef(new Map());
-  const previousCatalogPageRef = useRef(1);
+  const previousCatalogPageRef = useRef(catalogPage);
   const pickerSectionRef = useRef(null);
   const {
     closeCoverEditor,
@@ -194,11 +196,10 @@ export function TierListCreatePage() {
     }).catch(() => { });
   }, [showAdult, user?.id, isAuthLoading]);
 
-  // Debounce search query and reset to page 1
+  // Debounce catalog requests while the search field updates immediately.
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(titleQuery);
-      setCatalogPage(1);
     }, 400);
     return () => clearTimeout(timer);
   }, [titleQuery]);
@@ -298,10 +299,10 @@ export function TierListCreatePage() {
 
   useEffect(() => {
     if (previousCatalogPageRef.current !== catalogPage) {
-      scrollTierlistCatalogToTop();
       previousCatalogPageRef.current = catalogPage;
+      if (navigationType !== 'POP') scrollTierlistCatalogToTop();
     }
-  }, [catalogPage]);
+  }, [catalogPage, navigationType]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -768,7 +769,7 @@ export function TierListCreatePage() {
     setStatusFilter('all');
     setTitleQuery('');
     setSongQuery('');
-    setCatalogPage(1);
+    setCatalogPage(1, { replace: true });
   };
 
   const handleModeEntityTypeChange = (nextValue) => {
@@ -793,16 +794,17 @@ export function TierListCreatePage() {
 
   const handleTypeFilterChange = (nextValue) => {
     setTypeFilter(nextValue);
-    setCatalogPage(1);
+    setCatalogPage(1, { replace: true });
   };
 
   const handleSortByChange = (nextValue) => {
     setSortBy(nextValue);
-    setCatalogPage(1);
+    setCatalogPage(1, { replace: true });
   };
 
-  const handleClearTitleQuery = () => {
-    setTitleQuery('');
+  const handleTitleQueryChange = (query) => {
+    setTitleQuery(query);
+    setCatalogPage(1, { replace: true });
   };
 
   const handleSelectAllFiltered = () => {
@@ -861,7 +863,7 @@ export function TierListCreatePage() {
     if (Boolean(nextAdultMode) !== Boolean(showAdult)) {
       setIsAudienceSwitching(true);
       toggleAdult();
-      setCatalogPage(1);
+      setCatalogPage(1, { replace: true });
     }
   };
 
@@ -956,7 +958,7 @@ export function TierListCreatePage() {
             isSongsLoading={isSongsLoading}
             onBackToTitles={handleBackToSongTitles}
             onClearSongQuery={handleClearSongQuery}
-            onClearTitleQuery={handleClearTitleQuery}
+            onClearTitleQuery={() => handleTitleQueryChange('')}
             onDeselectAllCurrentSongs={handleDeselectAllCurrentBrowseSongs}
             onNextPage={handleNextCatalogPage}
             onOpenTitle={setBrowsingTitle}
@@ -964,7 +966,7 @@ export function TierListCreatePage() {
             onSelectAllCurrentSongs={handleSelectAllCurrentBrowseSongs}
             onSongQueryChange={setSongQuery}
             onSortByChange={handleSortByChange}
-            onTitleQueryChange={setTitleQuery}
+            onTitleQueryChange={handleTitleQueryChange}
             onToggleSong={toggleTitle}
             onTypeFilterChange={handleTypeFilterChange}
             pick={pick}
@@ -1081,14 +1083,14 @@ export function TierListCreatePage() {
             isCharacterMode={isCharacterMode}
             isLoading={isLoading}
             onClearSelection={handleClearSelectedItems}
-            onClearTitleQuery={handleClearTitleQuery}
+            onClearTitleQuery={() => handleTitleQueryChange('')}
             onNextPage={handleNextCatalogPage}
             onPreviousPage={handlePreviousCatalogPage}
             onResetFilters={resetCreateFilters}
             onSelectAllFiltered={handleSelectAllFiltered}
             onSortByChange={handleSortByChange}
             onStatusFilterChange={setStatusFilter}
-            onTitleQueryChange={setTitleQuery}
+            onTitleQueryChange={handleTitleQueryChange}
             onToggleTitle={toggleTitle}
             onTypeFilterChange={handleTypeFilterChange}
             pick={pick}

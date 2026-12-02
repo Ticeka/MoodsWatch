@@ -4,28 +4,32 @@ import { useLocation, useNavigationType } from 'react-router-dom';
 const MAX_CACHED_ENTRIES = 50;
 const entries = new Map();
 
-function readEntryValue(key, name, initialValue) {
+function readEntryValue(key, name, initialValue, fallbackKey) {
   const entry = entries.get(key);
   if (entry?.has(name)) return entry.get(name);
+  const fallbackEntry = entries.get(fallbackKey);
+  if (fallbackEntry?.has(name)) return fallbackEntry.get(name);
   return typeof initialValue === 'function' ? initialValue() : initialValue;
 }
 
 export function useHistoryEntryState(name, initialValue) {
-  const { key } = useLocation();
+  const { key, state: locationState } = useLocation();
   const navigationType = useNavigationType();
   const lastCommittedKey = useRef(key);
   const [state, setState] = useState(() => ({
     key,
     name,
-    value: readEntryValue(key, name, initialValue),
+    value: readEntryValue(key, name, initialValue, locationState?.paginationFrom),
   }));
   const { value } = state;
 
   if (state.key !== key || state.name !== name) {
-    // Query-string replacements still belong to the same browser history entry.
-    const nextValue = navigationType === 'REPLACE' && state.name === name
+    // A new page in the same list starts with the current filters and view state.
+    const followsCurrentEntry = navigationType === 'REPLACE'
+      || (navigationType === 'PUSH' && locationState?.paginationFrom === state.key);
+    const nextValue = followsCurrentEntry && state.name === name
       ? value
-      : readEntryValue(key, name, initialValue);
+      : readEntryValue(key, name, initialValue, locationState?.paginationFrom);
     setState({ key, name, value: nextValue });
   }
 

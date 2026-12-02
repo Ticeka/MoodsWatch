@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
@@ -17,6 +17,8 @@ import { fetchCharacterEntitiesByIds, fetchThemeSongEntitiesByIds, toCustomTierE
 import { isOwnedListByUser, isOwnedTemplateByUser, sortTemplates } from '@/features/tierlist/lib/tierlistPageUtils';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { CHARACTER_ENTITY_TYPE, THEME_SONG_ENTITY_TYPE, normalizeCatalogEntityType } from '@/shared/lib/catalogEntities';
 import '../styles/TierList.css';
 
@@ -31,21 +33,19 @@ export function TierListManagePage() {
     publicCount: 0,
     linkedCountByTemplateId: {},
   });
-  const [listPage, setListPage] = useState(1);
+  const [requestedListPage, setListPage] = useUrlPage();
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [activeCollection, setActiveCollection] = useState('rankings');
+  const [activeCollection, setActiveCollection] = useHistoryEntryState('tierlist.manage.collection', 'rankings');
   const [isSavingId, setIsSavingId] = useState('');
   const [editingKey, setEditingKey] = useState('');
   const [draftTitle, setDraftTitle] = useState('');
   const [draftDescription, setDraftDescription] = useState('');
 
-  useEffect(() => {
-    setListPage(1);
-  }, [showAdult, user?.id]);
-
-  const refreshLibrary = useCallback(async (options = {}) => {
+  const libraryRequestId = useRef(0);
+  const refreshLibrary = useCallback(async () => {
+    const requestId = ++libraryRequestId.current;
     if (!user?.id) {
       const emptyLibrary = { templates: [], lists: [] };
       setLibrary(emptyLibrary);
@@ -57,10 +57,7 @@ export function TierListManagePage() {
       return emptyLibrary;
     }
 
-    const targetPage = Number.isFinite(options?.page) && options.page > 0
-      ? Math.floor(options.page)
-      : listPage;
-    const offset = (targetPage - 1) * MANAGE_LISTS_PAGE_SIZE;
+    const offset = (requestedListPage - 1) * MANAGE_LISTS_PAGE_SIZE;
 
     const [ownedTemplates, pagedLists, nextStats] = await Promise.all([
       loadTierTemplates([], {
@@ -78,8 +75,8 @@ export function TierListManagePage() {
     ]);
 
     const totalPages = Math.max(1, Math.ceil(nextStats.totalCount / MANAGE_LISTS_PAGE_SIZE));
-    const nextPage = Math.min(targetPage, totalPages);
-    const nextLists = nextPage === targetPage
+    const nextPage = Math.min(requestedListPage, totalPages);
+    const nextLists = nextPage === requestedListPage
       ? pagedLists
       : await loadOwnedTierListsPage(user.id, {
         limit: MANAGE_LISTS_PAGE_SIZE,
@@ -91,14 +88,12 @@ export function TierListManagePage() {
       lists: nextLists,
     };
 
-    if (nextPage !== listPage) {
-      setListPage(nextPage);
+    if (requestId === libraryRequestId.current) {
+      setLibrary(nextLibrary);
+      setMyListStats(nextStats);
     }
-
-    setLibrary(nextLibrary);
-    setMyListStats(nextStats);
     return nextLibrary;
-  }, [listPage, showAdult, user?.id]);
+  }, [requestedListPage, showAdult, user?.id]);
 
   useEffect(() => {
     if (isAuthLoading || !user?.id) {
@@ -146,6 +141,7 @@ export function TierListManagePage() {
     [library.lists, user]
   );
   const totalListPages = Math.max(1, Math.ceil(myListStats.totalCount / MANAGE_LISTS_PAGE_SIZE));
+  const listPage = Math.min(requestedListPage, totalListPages);
   const linkedCountByTemplateId = myListStats.linkedCountByTemplateId || {};
 
   useEffect(() => {
@@ -519,8 +515,8 @@ export function TierListManagePage() {
         onDeleteList={handleDeleteList}
         onDraftDescriptionChange={setDraftDescription}
         onDraftTitleChange={setDraftTitle}
-        onNextPage={() => setListPage((current) => Math.min(totalListPages, current + 1))}
-        onPreviousPage={() => setListPage((current) => Math.max(1, current - 1))}
+        onNextPage={() => setListPage(Math.min(totalListPages, listPage + 1))}
+        onPreviousPage={() => setListPage(Math.max(1, listPage - 1))}
         onSaveListMeta={handleSaveListMeta}
         onStopEditing={stopEditing}
         onToggleListVisibility={handleToggleListVisibility}

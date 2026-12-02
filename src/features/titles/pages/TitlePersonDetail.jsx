@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink, Loader2, Mic2, Sparkles, UserRound } from 'lucide-react';
 import { getTitleBySlug } from '@/features/discover/lib/recommend';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { matchesAgeGateMode } from '@/shared/lib/ageGate';
 import { matchesTitlePersonRouteId } from '@/features/titles/lib/titlePeople';
 import { fetchStaffRelatedTitles, fetchVoiceActorRelatedCharacters } from '@/features/titles/api/titleDetailApi';
@@ -12,6 +13,7 @@ import '../styles/TitleDetail.css';
 function PersonDetailPage({ personType = 'character' }) {
   const RELATED_ITEMS_PER_PAGE = 6;
   const { slug, personId } = useParams();
+  const { state } = useLocation();
   const navigate = useNavigate();
   const { pick } = useLanguage();
   const { showAdult } = useAgeGate();
@@ -20,7 +22,23 @@ function PersonDetailPage({ personType = 'character' }) {
   const [isAgeGateBlocked, setIsAgeGateBlocked] = useState(false);
   const [relatedItems, setRelatedItems] = useState([]);
   const [isRelatedLoading, setIsRelatedLoading] = useState(false);
-  const [relatedPage, setRelatedPage] = useState(0);
+  const [requestedRelatedPage, setRelatedPage] = useUrlPage();
+  const titlePath = `/title/${slug}`;
+  const parentTitle = state?.parentTitle?.pathname === titlePath ? state.parentTitle : null;
+  const titleLink = parentTitle
+    ? { pathname: titlePath, search: parentTitle.search, hash: parentTitle.hash }
+    : titlePath;
+
+  function returnToTitle(event) {
+    if (!parentTitle || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+
+    const currentIndex = window.history.state?.idx;
+    // Related-credit pagination adds entries between this page and its parent title.
+    if (!Number.isInteger(currentIndex) || !Number.isInteger(parentTitle.index) || currentIndex <= parentTitle.index) return;
+
+    event.preventDefault();
+    navigate(parentTitle.index - currentIndex);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -109,10 +127,6 @@ function PersonDetailPage({ personType = 'character' }) {
     return () => { cancelled = true; };
   }, [person, personType, showAdult, title?.id]);
 
-  useEffect(() => {
-    setRelatedPage(0);
-  }, [personId, personType, relatedItems.length]);
-
   const primaryTitle = title?.title_th || title?.title_en || title?.title_native || '';
   const pageLabel = personType === 'staff'
     ? pick('รายละเอียดทีมงาน', 'Staff detail')
@@ -137,9 +151,10 @@ function PersonDetailPage({ personType = 'character' }) {
         ? pick('พรีเซนต์เป็นนอนไบนารี', 'Presents nonbinary')
         : '';
   const totalRelatedPages = Math.max(1, Math.ceil(relatedItems.length / RELATED_ITEMS_PER_PAGE));
+  const relatedPage = Math.min(requestedRelatedPage, totalRelatedPages);
   const pagedRelatedItems = relatedItems.slice(
-    relatedPage * RELATED_ITEMS_PER_PAGE,
-    (relatedPage + 1) * RELATED_ITEMS_PER_PAGE
+    (relatedPage - 1) * RELATED_ITEMS_PER_PAGE,
+    relatedPage * RELATED_ITEMS_PER_PAGE
   );
 
   if (isLoading) {
@@ -166,9 +181,9 @@ function PersonDetailPage({ personType = 'character' }) {
         </span>
         <h2>{pick(isAgeGateBlocked ? 'รายการนี้ถูกซ่อนอยู่' : 'ไม่พบหน้ารายละเอียด', isAgeGateBlocked ? 'This title is hidden' : 'Detail page not found')}</h2>
         <p>{pick('ลองย้อนกลับไปที่หน้ารายละเอียดเรื่องเดิมอีกครั้ง', 'Try going back to the title detail page.')}</p>
-        <button type="button" className="btn btn-primary" onClick={() => navigate(`/title/${slug}`)}>
+        <Link className="btn btn-primary" to={titleLink} onClick={returnToTitle}>
           {pick('กลับไปหน้ารายละเอียดเรื่อง', 'Back to title detail')}
-        </button>
+        </Link>
       </div>
     );
   }
@@ -181,9 +196,9 @@ function PersonDetailPage({ personType = 'character' }) {
 
       <div className="container relative z-10 detail-content">
         <section className="person-detail-shell">
-          <div className="person-detail-back-row">
-            <Link to={`/title/${slug}`} className="person-detail-back-link">
-              <ArrowLeft size={16} />
+          <div className="title-detail-back-row">
+            <Link to={titleLink} onClick={returnToTitle} className="title-detail-back-link">
+              <ArrowLeft size={16} aria-hidden="true" />
               {pick('กลับไปหน้ารายละเอียดเรื่อง', 'Back to title detail')}
             </Link>
           </div>
@@ -331,20 +346,20 @@ function PersonDetailPage({ personType = 'character' }) {
                           <button
                             type="button"
                             className="song-pager-btn"
-                            onClick={() => setRelatedPage((current) => current - 1)}
-                            disabled={relatedPage === 0}
+                            onClick={() => setRelatedPage(relatedPage - 1)}
+                            disabled={relatedPage === 1}
                             aria-label={pick('หน้าก่อนหน้า', 'Previous page')}
                           >
                             <ChevronLeft size={14} />
                           </button>
                           <span className="song-pager-label">
-                            {relatedPage + 1} / {totalRelatedPages}
+                            {relatedPage} / {totalRelatedPages}
                           </span>
                           <button
                             type="button"
                             className="song-pager-btn"
-                            onClick={() => setRelatedPage((current) => current + 1)}
-                            disabled={relatedPage >= totalRelatedPages - 1}
+                            onClick={() => setRelatedPage(relatedPage + 1)}
+                            disabled={relatedPage >= totalRelatedPages}
                             aria-label={pick('หน้าถัดไป', 'Next page')}
                           >
                             <ChevronRight size={14} />
@@ -358,7 +373,7 @@ function PersonDetailPage({ personType = 'character' }) {
                 <section className="person-detail-panel">
                   <h2 className="detail-section-heading">{pick('ไปต่อ', 'Explore')}</h2>
                   <div className="person-detail-actions">
-                    <Link to={`/title/${slug}`} className="btn btn-secondary btn-md">
+                    <Link to={titleLink} className="btn btn-secondary btn-md">
                       {pick('ดูหน้ารายละเอียดเรื่อง', 'Open title detail')}
                     </Link>
                     <Link to={`/tierlist`} className="btn btn-ghost btn-md">

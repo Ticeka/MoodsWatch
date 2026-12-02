@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
@@ -48,12 +50,12 @@ export function AdminDataAudit() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [adultFilter, setAdultFilter] = useState('all');
-  const [fieldFilter, setFieldFilter] = useState('incomplete');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [maxTitles, setMaxTitles] = useState(200);
-  const [page, setPage] = useState(1);
+  const [typeFilter, setTypeFilter] = useHistoryEntryState('admin.audit.type', 'all');
+  const [adultFilter, setAdultFilter] = useHistoryEntryState('admin.audit.adult', 'all');
+  const [fieldFilter, setFieldFilter] = useHistoryEntryState('admin.audit.field', 'incomplete');
+  const [searchQuery, setSearchQuery] = useHistoryEntryState('admin.audit.search', '');
+  const [maxTitles, setMaxTitles] = useHistoryEntryState('admin.audit.limit', 200);
+  const [page, setPage] = useUrlPage();
 
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [fixingIds, setFixingIds] = useState(() => new Set());
@@ -104,9 +106,10 @@ export function AdminDataAudit() {
     loadSnapshot();
   }, [loadSnapshot]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [adultFilter, fieldFilter, searchQuery, typeFilter]);
+  const changeFilter = (setter, value) => {
+    setter(value);
+    setPage(1, { replace: true });
+  };
 
   const markBrokenCover = useCallback((id) => {
     setBrokenCoverIds((prev) => {
@@ -477,7 +480,7 @@ export function AdminDataAudit() {
           <select
             className="audit-select"
             value={maxTitles}
-            onChange={(e) => setMaxTitles(Number(e.target.value))}
+            onChange={(event) => changeFilter(setMaxTitles, Number(event.target.value))}
             aria-label={pick('จำนวนเรื่องที่สแกน', 'Scan limit')}
           >
             <option value={200}>{pick('สแกน 200 เรื่องยอดนิยม', 'Scan top 200')}</option>
@@ -537,7 +540,7 @@ export function AdminDataAudit() {
         <button
           type="button"
           className={`audit-chip ${fieldFilter === 'incomplete' ? 'is-active' : ''}`}
-          onClick={() => setFieldFilter('incomplete')}
+          onClick={() => changeFilter(setFieldFilter, 'incomplete')}
         >
           {pick('ทั้งหมดที่ขาด', 'All Incomplete')}
           <span className="audit-chip-count">{effectiveSummary.incomplete}</span>
@@ -550,7 +553,7 @@ export function AdminDataAudit() {
               type="button"
               className={`audit-chip ${fieldFilter === field.key ? 'is-active' : ''}`}
               onClick={() => {
-                setFieldFilter(field.key);
+                changeFilter(setFieldFilter, field.key);
                 if (
                   field.key === 'brokenCover'
                   && !hasScannedCovers
@@ -572,7 +575,7 @@ export function AdminDataAudit() {
         <button
           type="button"
           className={`audit-chip ${fieldFilter === 'complete' ? 'is-active' : ''}`}
-          onClick={() => setFieldFilter('complete')}
+          onClick={() => changeFilter(setFieldFilter, 'complete')}
         >
           {pick('ครบถ้วนแล้ว', 'Complete')}
           <span className="audit-chip-count">{effectiveSummary.complete}</span>
@@ -587,7 +590,7 @@ export function AdminDataAudit() {
             type="search"
             className="audit-search-input"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(event) => changeFilter(setSearchQuery, event.target.value)}
             placeholder={pick('ค้นหาชื่อเรื่อง หรือ slug...', 'Search title or slug...')}
           />
         </div>
@@ -595,7 +598,7 @@ export function AdminDataAudit() {
         <select
           className="audit-select"
           value={adultFilter}
-          onChange={(e) => setAdultFilter(e.target.value)}
+          onChange={(event) => changeFilter(setAdultFilter, event.target.value)}
           aria-label={pick('ระดับเนื้อหา', 'Content rating')}
         >
           <option value="all">{pick('ทั้งหมด (ทั่วไป + 18+)', 'All (SFW + 18+)')}</option>
@@ -606,7 +609,7 @@ export function AdminDataAudit() {
         <select
           className="audit-select"
           value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value)}
+          onChange={(event) => changeFilter(setTypeFilter, event.target.value)}
           aria-label={pick('ประเภทสื่อ', 'Media type')}
         >
           <option value="all">{pick('ทุกประเภท', 'All types')}</option>
@@ -818,6 +821,7 @@ export function AdminDataAudit() {
                     </Button>
                     <Link
                       to={`/admin/titles/${item.id}`}
+                      state={{ fromAdminCatalog: true }}
                       className="btn btn-ghost btn-sm audit-full-edit-link"
                       title={pick('เปิดหน้าแก้ไขเต็ม', 'Open full editor')}
                     >
@@ -835,7 +839,7 @@ export function AdminDataAudit() {
                 variant="secondary"
                 size="sm"
                 disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                onClick={() => setPage(Math.max(1, safePage - 1))}
               >
                 {pick('ก่อนหน้า', 'Previous')}
               </Button>
@@ -846,7 +850,7 @@ export function AdminDataAudit() {
                 variant="secondary"
                 size="sm"
                 disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                onClick={() => setPage(Math.min(totalPages, safePage + 1))}
               >
                 {pick('ถัดไป', 'Next')}
               </Button>

@@ -601,6 +601,7 @@ export async function fetchPublicBattleDecks({ limit = 24, offset = 0 } = {}) {
     .from('battle_public_decks')
     .select(BATTLE_PUBLIC_DECK_SELECT)
     .order('updated_at', { ascending: false })
+    .order('id', { ascending: true })
     .range(offset, offset + limit - 1);
 
   if (error) {
@@ -614,6 +615,7 @@ export async function fetchPublicBattleDecks({ limit = 24, offset = 0 } = {}) {
         .from('battle_public_decks')
         .select(BATTLE_PUBLIC_DECK_LEGACY_SELECT)
         .order('updated_at', { ascending: false })
+        .order('id', { ascending: true })
         .range(offset, offset + limit - 1);
       if (fallbackError) throw fallbackError;
       return (fallbackData || []).map(mapRowToPublicDeck).filter(Boolean);

@@ -3,6 +3,8 @@ import toast from 'react-hot-toast';
 import { CheckCircle2, QrCode, RotateCcw, Save } from 'lucide-react';
 import { DEFAULT_DONATE_CONFIG, normalizeDonateConfig } from '@/shared/config/donate';
 import { useDonateConfig } from '@/shared/hooks/useDonateConfig';
+import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { fetchDonateSessionsAdmin, markDonateSessionPaid, updateDonateConfig } from '../api/adminDonateApi';
 
 const STATUS_LABELS = {
@@ -12,6 +14,7 @@ const STATUS_LABELS = {
   expired: { label: 'Expired', color: '#ef4444' },
   cancelled: { label: 'Cancelled', color: '#9ca3af' },
 };
+const PAGE_SIZE = 30;
 
 function mapConfigToForm(config) {
   return {
@@ -27,8 +30,8 @@ export function AdminDonate() {
 
   const [sessions, setSessions] = useState([]);
   const [sessionsTotal, setSessionsTotal] = useState(0);
-  const [sessionsPage, setSessionsPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState('paid');
+  const [sessionsPage, setSessionsPage] = useUrlPage();
+  const [statusFilter, setStatusFilter] = useHistoryEntryState('admin.donate.status', 'paid');
   const [loadingSessions, setLoadingSessions] = useState(false);
 
   useEffect(() => {
@@ -36,12 +39,32 @@ export function AdminDonate() {
   }, [liveConfig]);
 
   useEffect(() => {
+    let cancelled = false;
     setLoadingSessions(true);
-    fetchDonateSessionsAdmin({ page: sessionsPage, statusFilter })
-      .then(({ sessions: s, total }) => { setSessions(s); setSessionsTotal(total); })
-      .catch(() => toast.error('Failed to load sessions'))
-      .finally(() => setLoadingSessions(false));
-  }, [sessionsPage, statusFilter]);
+    fetchDonateSessionsAdmin({ page: sessionsPage, pageSize: PAGE_SIZE, statusFilter })
+      .then(({ sessions: rows, total }) => {
+        if (cancelled) return;
+        const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
+        if (sessionsPage > lastPage) {
+          setSessionsPage(lastPage, { replace: true });
+          return;
+        }
+        setSessions(rows);
+        setSessionsTotal(total);
+      })
+      .catch(() => {
+        if (!cancelled) toast.error('Failed to load sessions');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSessions(false);
+      });
+    return () => { cancelled = true; };
+  }, [sessionsPage, setSessionsPage, statusFilter]);
+
+  const changeStatus = (event) => {
+    setStatusFilter(event.target.value);
+    setSessionsPage(1, { replace: true });
+  };
 
   const updateField = (key) => (event) => {
     const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
@@ -190,7 +213,7 @@ export function AdminDonate() {
           <h2 style={{ margin: 0 }}>Donation Sessions</h2>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>Filter:</span>
-            <select className="form-input" style={{ padding: '0.35rem 0.65rem', fontSize: '0.85rem' }} value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setSessionsPage(1); }}>
+            <select className="form-input" style={{ padding: '0.35rem 0.65rem', fontSize: '0.85rem' }} value={statusFilter} onChange={changeStatus}>
               <option value="all">All</option>
               <option value="qr_generated">QR Generated</option>
               <option value="paid">Paid</option>
@@ -270,7 +293,7 @@ export function AdminDonate() {
             <span style={{ padding: '0.4rem 0.6rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
               Page {sessionsPage} / {Math.ceil(sessionsTotal / 30)}
             </span>
-            <button type="button" className="secondary-btn" disabled={sessionsPage >= Math.ceil(sessionsTotal / 30)} onClick={() => setSessionsPage((p) => p + 1)}>
+            <button type="button" className="secondary-btn" disabled={sessionsPage >= Math.ceil(sessionsTotal / PAGE_SIZE)} onClick={() => setSessionsPage((p) => p + 1)}>
               Next
             </button>
           </div>

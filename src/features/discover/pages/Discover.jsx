@@ -95,6 +95,7 @@ export function Discover() {
   const searchInputRef = useRef(null);
   const searchFormRef = useRef(null);
   const browseSectionRef = useRef(null);
+  const pendingPageScrollRef = useRef(false);
 
   useEffect(() => {
     if (!hasFocusedSearch) {
@@ -272,8 +273,16 @@ export function Discover() {
   });
 
   const scrollToBrowseSection = useCallback(() => {
-    browseSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    browseSectionRef.current?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
   }, []);
+
+  useEffect(() => {
+    if (pendingPageScrollRef.current) {
+      pendingPageScrollRef.current = false;
+      scrollToBrowseSection();
+    }
+  }, [page, scrollToBrowseSection]);
 
   const handleAutocompleteSelect = useCallback((item = null) => {
     const nextRecentTerm = item?.searchTerm || query.trim();
@@ -309,9 +318,8 @@ export function Discover() {
 
   const handleBrowsePageChange = useCallback((nextPage) => {
     const clampedPage = Math.min(Math.max(1, nextPage), Math.max(1, titlesState.totalPages || 1));
-    setPage(clampedPage);
-    window.requestAnimationFrame(scrollToBrowseSection);
-  }, [scrollToBrowseSection, setPage, titlesState.totalPages]);
+    pendingPageScrollRef.current = setPage(clampedPage);
+  }, [setPage, titlesState.totalPages]);
 
   const clearActiveFilters = useCallback(() => {
     resetAll();

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useUrlPage } from '@/shared/hooks/useUrlPage';
 import { ArrowUpRight, Loader2, Music, Search, X } from 'lucide-react';
 import { useAuth } from '@/features/auth/contexts/AuthContext';
 import { getTitlesByIds } from '@/features/discover/lib/recommend';
@@ -27,8 +28,8 @@ export function SongTierListBrowsePage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const query = searchParams.get('q') || '';
   const typeFilter = MEDIA_TYPES.includes(searchParams.get('type')) ? searchParams.get('type') : 'all';
-  const requestedPage = Number(searchParams.get('page'));
-  const limit = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage * SONG_PAGE_SIZE : SONG_PAGE_SIZE;
+  const [page, setPage] = useUrlPage();
+  const limit = page * SONG_PAGE_SIZE;
 
   useEffect(() => {
     let cancelled = false;
@@ -165,7 +166,7 @@ export function SongTierListBrowsePage() {
             </div>
             {filteredTitles.length > limit && (
               <div className="tierlist-pagination">
-                <Button variant="outline" onClick={() => updateParams({ page: limit / SONG_PAGE_SIZE + 1 })}>
+                <Button variant="outline" onClick={() => setPage(page + 1)}>
                   {pick('แสดงเพิ่ม', 'Show more titles')}
                 </Button>
               </div>

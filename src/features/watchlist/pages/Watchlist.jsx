@@ -7,7 +7,7 @@ import { TitleCard } from '@/shared/components/ui/Card';
 import { useCatalogTitlesQuery } from '@/features/discover/hooks/useCatalogTitlesQuery';
 import { useAgeGate } from '@/shared/contexts/AgeGateContext';
 import { useLanguage } from '@/shared/contexts/LanguageContext';
-import { useHistoryEntryState } from '@/shared/hooks/useHistoryEntryState';
+import { readUrlPage, useUrlParams, writeUrlPage } from '@/shared/hooks/useUrlPage';
 import { LIST_STATUS_OPTIONS, MOODS, getLocalizedLabel, getLocalizedMoodName, getMoodOptionsForAgeGate } from '@/shared/data/moods';
 import { filterTitlesForAgeGate } from '@/shared/lib/ageGate';
 import { isEpisodeBasedType } from '@/shared/lib/titleType';
@@ -135,11 +135,15 @@ export function Watchlist() {
   } = useWatchlist();
   const { favoriteTitleIds, isLoading: isFavoritesLoading, error: favoritesError } = useFavoriteTitles();
   const { prefs, savePreferences } = useProfilePreferences();
-  const [filter, setFilter] = useHistoryEntryState('watchlist.filter', 'all');
-  const [sortBy, setSortBy] = useHistoryEntryState('watchlist.sortBy', 'recent');
-  const [listPage, setListPage] = useHistoryEntryState('watchlist.listPage', 0);
+  const [params, updateParams] = useUrlParams();
+  const statusParam = params.get('status');
+  const filter = statusOptionMap.has(statusParam) ? statusParam : 'all';
+  const sortParam = params.get('sort');
+  const sortBy = ['progress', 'status', 'score', 'popularity', 'year', 'title'].includes(sortParam) ? sortParam : 'recent';
+  const listPage = readUrlPage(params);
   const [isSavingMoods, setIsSavingMoods] = useState(false);
-  const [activeTab, setActiveTab] = useHistoryEntryState('watchlist.activeTab', 'list');
+  const tabParam = params.get('tab');
+  const activeTab = tabParam === 'favorites' || tabParam === 'journal' ? tabParam : 'list';
   const [shareTarget, setShareTarget] = useState(null);
   const hydratedTitleMap = useMemo(
     () => new Map((watchlistTitles || []).map((entry) => [entry.id, entry])),
@@ -217,14 +221,27 @@ export function Watchlist() {
 
   function changeFilter(nextFilter) {
     if (nextFilter === filter) return;
-    setFilter(nextFilter);
-    setListPage(0);
+    updateParams((next) => {
+      if (nextFilter === 'all') next.delete('status');
+      else next.set('status', nextFilter);
+      writeUrlPage(next, 1);
+    }, { replace: true });
   }
 
   function changeSort(nextSort) {
     if (nextSort === sortBy) return;
-    setSortBy(nextSort);
-    setListPage(0);
+    updateParams((next) => {
+      if (nextSort === 'recent') next.delete('sort');
+      else next.set('sort', nextSort);
+      writeUrlPage(next, 1);
+    }, { replace: true });
+  }
+
+  function setActiveTab(nextTab) {
+    updateParams((next) => {
+      if (nextTab === 'list') next.delete('tab');
+      else next.set('tab', nextTab);
+    }, { replace: true });
   }
 
   const displayList = useMemo(() => {
@@ -290,7 +307,7 @@ export function Watchlist() {
   }, [filter, visiblePopulatedList, sortBy]);
 
   const pagedDisplayList = useMemo(
-    () => displayList.slice(0, (listPage + 1) * LIST_PAGE_SIZE),
+    () => displayList.slice(0, listPage * LIST_PAGE_SIZE),
     [displayList, listPage]
   );
   const hasMorePages = pagedDisplayList.length < displayList.length;
@@ -763,7 +780,7 @@ export function Watchlist() {
               </div>
               {hasMorePages && (
                 <div className="watchlist-load-more">
-                  <Button variant="secondary" onClick={() => setListPage((p) => p + 1)}>
+                  <Button variant="secondary" onClick={() => updateParams((next) => writeUrlPage(next, listPage + 1))}>
                     {t('watchlist.loadMore', { count: displayList.length - pagedDisplayList.length })}
                   </Button>
                 </div>
